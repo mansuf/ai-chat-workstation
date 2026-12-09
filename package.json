@@ -1,0 +1,47 @@
+{
+  "name": "ai-chat-workstation",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-hosted multi-user MCP relay, Control Console, and manual-only PC agent for AI chat clients.",
+  "license": "MIT",
+  "author": "Rahman Yusuf <me@mansuf.link>",
+  "homepage": "https://github.com/mansuf/ai-chat-workstation",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mansuf/ai-chat-workstation.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mansuf/ai-chat-workstation/issues"
+  },
+  "workspaces": [
+    "packages/*",
+    "pc-agent"
+  ],
+  "engines": {
+    "bun": ">=1.4.0"
+  },
+  "scripts": {
+    "dev:relay": "bun run --cwd packages/mcp-relay dev",
+    "dev:admin": "bun run --cwd packages/admin-server dev",
+    "dev:web": "bun run --cwd packages/admin-web dev",
+    "build:web": "bun run --cwd packages/admin-web build",
+    "build:relay": "bun run --cwd packages/mcp-relay build",
+    "build:admin": "bun run --cwd packages/admin-server build",
+    "build:agent": "bun run --cwd pc-agent build:standalone",
+    "build:agent:binary": "bun run --cwd pc-agent build:binary",
+    "build:all": "bun run build:web && bun run build:admin && bun run build:relay && bun run build:agent",
+    "stage:npm": "bun run scripts/stage-npm-packages.ts",
+    "start:relay": "bun run --cwd packages/mcp-relay start",
+    "start:admin": "bun run --cwd packages/admin-server start",
+    "db:migrate": "bun run --cwd packages/shared db:migrate",
+    "agent": "bun run --cwd pc-agent start",
+    "check:web": "bun run --cwd packages/admin-web check",
+    "typecheck": "tsc -p packages/shared/tsconfig.json --noEmit && tsc -p packages/mcp-relay/tsconfig.json --noEmit && tsc -p packages/admin-server/tsconfig.json --noEmit && tsc -p packages/admin-web/tsconfig.json --noEmit && tsc -p pc-agent/tsconfig.json --noEmit",
+    "test": "bun test tests"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^5.9.0"
+  }
+}

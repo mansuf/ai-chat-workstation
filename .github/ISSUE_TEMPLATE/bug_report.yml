@@ -1,0 +1,51 @@
+name: Bug Report
+description: Report a reproducible bug in AI Chat Workstation
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Please do **not** report security vulnerabilities here. Follow
+        [SECURITY.md](https://github.com/mansuf/ai-chat-workstation/blob/main/SECURITY.md)
+        for private security reports.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - "@mansuf/ai-chat-workstation-relay (MCP Relay)"
+        - "@mansuf/ai-chat-workstation-admin (Admin Server / Control Console)"
+        - "@mansuf/ai-chat-workstation-agent (PC Agent CLI / Binary)"
+        - Docker / Self-Hosting
+        - Documentation
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version & Runtime
+      placeholder: "v1.0.0, Bun 1.4.5, Linux/Windows/macOS"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Clear summary of what happened vs. what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs (Redacted)
+      description: Redact tokens, passwords, and API keys before pasting.

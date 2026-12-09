@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, Tests & Builds
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck all workspaces
+        run: bun run typecheck
+
+      - name: Verify admin-web blocked-command defaults sync
+        run: bun run check:web
+
+      - name: Run unit, security & OSS hygiene tests
+        run: bun test tests
+
+      - name: Build web, relay, admin, and standalone agent
+        run: bun run build:all
+
+      - name: Stage npm packages & verify pack manifests
+        run: |
+          bun run stage:npm
+          for pkg in agent relay admin; do
+            echo "Checking .npm-stage/$pkg"
+            (cd ".npm-stage/$pkg" && bun pm pack --dry-run)
+          done
+
+  docker:
+    name: Verify Docker Images
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build relay image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/mcp-relay/Dockerfile
+          push: false
+          tags: mansuf/ai-chat-workstation-relay:ci
+
+      - name: Build admin image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/mcp-admin/Dockerfile
+          push: false
+          tags: mansuf/ai-chat-workstation-admin:ci
+
+  secret-scan:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,18 @@
+# AI Chat Workstation — Caddy automatic-HTTPS reverse proxy template for the PUBLIC MCP relay (:8120).
+#
+# Security invariant: NEVER proxy port 8121 (admin-server) in a public Caddyfile.
+# Replace `relay.example.com` with your own domain.
+
+relay.example.com {
+	encode zstd gzip
+
+	# Block the internal loopback control API from public access.
+	@internal path /internal /internal/*
+	respond @internal 404
+
+	# Streamable HTTP MCP, WebSocket agent tunnel, OAuth 2.1, and /health
+	reverse_proxy 127.0.0.1:8120 {
+		flush_interval -1
+		header_up X-Real-IP {remote_host}
+	}
+}

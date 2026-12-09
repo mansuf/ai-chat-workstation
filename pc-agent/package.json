@@ -1,0 +1,56 @@
+{
+  "name": "@mansuf/ai-chat-workstation-agent",
+  "version": "1.0.0",
+  "description": "Manual-only foreground PC agent for AI Chat Workstation with QuickJS WASM sandbox and local/global MCP execution.",
+  "license": "MIT",
+  "author": "Rahman Yusuf <me@mansuf.link>",
+  "homepage": "https://github.com/mansuf/ai-chat-workstation",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mansuf/ai-chat-workstation.git",
+    "directory": "pc-agent"
+  },
+  "bugs": {
+    "url": "https://github.com/mansuf/ai-chat-workstation/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "ai-chat",
+    "workstation",
+    "agent",
+    "quickjs",
+    "bun"
+  ],
+  "type": "module",
+  "bin": {
+    "acw-agent": "./dist/pc-agent.js",
+    "ai-chat-workstation-agent": "./dist/pc-agent.js"
+  },
+  "files": [
+    "dist/pc-agent.js",
+    "dist/grep-worker.js",
+    "dist/emscripten-module.wasm",
+    "scripts/start-agent.sh",
+    "scripts/start-agent.ps1",
+    ".env.example",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "bun": ">=1.4.0"
+  },
+  "scripts": {
+    "start": "bun src/index.ts",
+    "dev": "bun --watch src/index.ts",
+    "build:standalone": "bun scripts/build-standalone.ts",
+    "build:binary": "bun scripts/build-binary.ts"
+  },
+  "dependencies": {
+    "@ai-chat-workstation/shared": "workspace:*",
+    "quickjs-emscripten": "^0.32.0"
+  }
+}

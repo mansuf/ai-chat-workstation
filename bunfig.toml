@@ -1,0 +1,9 @@
+[install]
+# Workspace hoisting keeps a single copy of React/Vite for the admin web build.
+linker = "hoisted"
+
+[test]
+root = "."
+# Hermetic runs: config modules read env at import time, so seed dummies instead of
+# depending on the developer's shell.
+preload = ["./tests/setup-env.ts"]

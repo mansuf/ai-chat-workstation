@@ -1,0 +1,20 @@
+{
+  "name": "@ai-chat-workstation/shared",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "author": "Rahman Yusuf <me@mansuf.link>",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./db": "./src/db/client.ts",
+    "./protocol": "./src/protocol.ts"
+  },
+  "scripts": {
+    "db:migrate": "bun run src/db/migrate.ts"
+  },
+  "dependencies": {
+    "mysql2": "^3.26.0"
+  }
+}

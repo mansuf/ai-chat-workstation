@@ -1,0 +1,51 @@
+{
+  "name": "@mansuf/ai-chat-workstation-admin",
+  "version": "1.0.0",
+  "description": "Admin API, landing page, and Control Console for AI Chat Workstation.",
+  "license": "MIT",
+  "author": "Rahman Yusuf <me@mansuf.link>",
+  "homepage": "https://github.com/mansuf/ai-chat-workstation",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mansuf/ai-chat-workstation.git",
+    "directory": "packages/admin-server"
+  },
+  "bugs": {
+    "url": "https://github.com/mansuf/ai-chat-workstation/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "ai-chat",
+    "admin-console",
+    "workstation",
+    "bun"
+  ],
+  "type": "module",
+  "bin": {
+    "acw-admin": "./dist/cli.js",
+    "ai-chat-workstation-admin": "./dist/cli.js"
+  },
+  "files": [
+    "dist/cli.js",
+    "dist/web",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "bun": ">=1.4.0"
+  },
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "start": "bun src/index.ts",
+    "build": "bun run scripts/build-pkg.ts"
+  },
+  "dependencies": {
+    "@ai-chat-workstation/shared": "workspace:*",
+    "mysql2": "^3.26.0",
+    "zod": "^4.6.7"
+  }
+}

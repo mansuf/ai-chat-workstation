@@ -1,0 +1,213 @@
+@import "tailwindcss";
+
+@layer base {
+  a[href],
+  button,
+  summary,
+  select,
+  label[for],
+  label:has(> input[type="checkbox"], > input[type="radio"]),
+  [role="button"],
+  [role="link"],
+  [role="tab"],
+  [role="menuitem"],
+  [role="option"],
+  [role="switch"],
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="file"],
+  input[type="submit"],
+  input[type="button"],
+  input[type="reset"],
+  input[type="range"] {
+    cursor: pointer;
+  }
+
+  :disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+}
+
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --bg: #f5f2ec;
+  --surface: #fbfaf7;
+  --surface-elevated: #ffffff;
+  --surface-subtle: #ebe6dd;
+  --code-bg: #efeae1;
+  --scrim: rgba(26, 24, 22, 0.56);
+  --shadow-elevated: 0 12px 32px -8px rgba(0, 0, 0, 0.24);
+
+  /* Borders (hairline structural vs >= 3:1 interactive control boundary) */
+  --border: #d5cec3;
+  --border-strong: #80786d;
+
+  /* Ink */
+  --text: #1a1816;
+  --text-secondary: #3f3b36;
+  --muted: #57524b;
+
+  /* Deliberate Accent: Signal Rust */
+  --accent: #b23e16;
+  --accent-hover: #953210;
+  --accent-subtle: #f9ebe4;
+  --accent-fg: #ffffff;
+
+  /* Semantic Status (text, tinted surfaces, 3:1 borders, solid button fills) */
+  --ok: #166534;
+  --ok-bg: #e7f5ec;
+  --ok-border: #3f875a;
+  --ok-fill: #166534;
+  --ok-fill-hover: #14532d;
+  --ok-fg: #ffffff;
+
+  --warn: #8a4b08;
+  --warn-bg: #fbf2e3;
+  --warn-border: #a86d1f;
+
+  --danger: #b42318;
+  --danger-bg: #fcebe9;
+  --danger-border: #c44b40;
+  --danger-fill: #b42318;
+  --danger-fill-hover: #911c13;
+  --danger-fg: #ffffff;
+
+  /* Keyboard Focus Ring */
+  --focus-ring: #b23e16;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --bg: #121110;
+  --surface: #1a1816;
+  --surface-elevated: #23201d;
+  --surface-subtle: #2a2622;
+  --code-bg: #151311;
+  --scrim: rgba(8, 7, 6, 0.78);
+  --shadow-elevated: 0 16px 40px -8px rgba(0, 0, 0, 0.6);
+
+  /* Borders */
+  --border: #342f2a;
+  --border-strong: #847b71;
+
+  /* Ink */
+  --text: #f2eee8;
+  --text-secondary: #d2cac0;
+  --muted: #a9a095;
+
+  /* Deliberate Accent: Signal Rust (Dark Register) */
+  --accent: #f07446;
+  --accent-hover: #f68c63;
+  --accent-subtle: #331e16;
+  --accent-fg: #141210;
+
+  /* Semantic Status */
+  --ok: #5cd68d;
+  --ok-bg: #13291d;
+  --ok-border: #3ca067;
+  --ok-fill: #46c278;
+  --ok-fill-hover: #5cd68d;
+  --ok-fg: #0b1911;
+
+  --warn: #f0b443;
+  --warn-bg: #2e220e;
+  --warn-border: #b88424;
+
+  --danger: #f8786d;
+  --danger-bg: #331817;
+  --danger-border: #d45a50;
+  --danger-fill: #f26b60;
+  --danger-fill-hover: #f8857b;
+  --danger-fg: #180b0a;
+
+  /* Keyboard Focus Ring */
+  --focus-ring: #f07446;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-code: var(--code-bg);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-text: var(--text);
+  --color-text-secondary: var(--text-secondary);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-subtle: var(--accent-subtle);
+  --color-accent-fg: var(--accent-fg);
+  --color-ok: var(--ok);
+  --color-ok-bg: var(--ok-bg);
+  --color-ok-border: var(--ok-border);
+  --color-ok-fill: var(--ok-fill);
+  --color-ok-fill-hover: var(--ok-fill-hover);
+  --color-ok-fg: var(--ok-fg);
+  --color-warn: var(--warn);
+  --color-warn-bg: var(--warn-bg);
+  --color-warn-border: var(--warn-border);
+  --color-danger: var(--danger);
+  --color-danger-bg: var(--danger-bg);
+  --color-danger-border: var(--danger-border);
+  --color-danger-fill: var(--danger-fill);
+  --color-danger-fill-hover: var(--danger-fill-hover);
+  --color-danger-fg: var(--danger-fg);
+  --color-focus-ring: var(--focus-ring);
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+html {
+  scroll-padding-bottom: 6rem;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.shadow-elevated {
+  box-shadow: var(--shadow-elevated);
+}
+
+.bg-scrim {
+  background-color: var(--scrim);
+}
+
+*,
+*::before,
+*::after {
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+::selection {
+  background-color: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,13 @@
+# Normalize line endings consistently across platforms: LF by default, CRLF for PowerShell.
+* text=auto eol=lf
+*.sh text eol=lf
+*.toml text eol=lf
+*.ps1 text eol=crlf
+
+# Binary assets must never undergo line-ending conversion.
+*.png binary
+*.jpg binary
+*.woff binary
+*.woff2 binary
+*.wasm binary
+*.ico binary

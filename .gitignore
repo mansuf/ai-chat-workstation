@@ -1,0 +1,15 @@
+node_modules/
+dist/
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+bun.lockb
+coverage/
+data/
+*.tsbuildinfo
+temp/
+.tmp/
+.npm-stage/
+*.tgz

@@ -1,0 +1,28 @@
+{
+  "name": "@ai-chat-workstation/admin-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "author": "Rahman Yusuf <me@mansuf.link>",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "bun scripts/check-defaults.ts",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@fontsource/ibm-plex-mono": "^5.3.0",
+    "@fontsource/ibm-plex-sans": "^5.3.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "lucide-react": "^1.86.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.3",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.1"
+  }
+}
