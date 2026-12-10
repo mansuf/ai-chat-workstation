@@ -50,6 +50,10 @@ export interface Workstation {
   localMcpsDirs?: string[];
   blockedCommands: string[];
   blockedCommandsEnabled: boolean;
+  directoryScopeEnabled?: boolean;
+  symlinkGuardEnabled?: boolean;
+  secretFileFilterEnabled?: boolean;
+  childEnvSanitizationEnabled?: boolean;
   shellPreference: ShellPreference;
   /** Absent for an offline workstation or a pre-hello agent: nothing has been resolved yet. */
   resolvedShell?: ResolvedShell | null;

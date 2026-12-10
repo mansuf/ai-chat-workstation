@@ -100,6 +100,8 @@ export async function runBash(opts: {
   blockedPatterns: string[];
   /** When false, blocked-command patterns and shape checks are skipped; defaults to true. */
   blockedCommandsEnabled?: boolean;
+  /** When false, caller-supplied loader/toolchain env overrides are allowed (agent credentials stay protected); defaults to true. */
+  childEnvSanitizationEnabled?: boolean;
   timeoutMs?: number;
   /** Sandbox deadline: when the run is cancelled the child tree dies with it (GWA-L6). */
   signal?: AbortSignal;
@@ -121,7 +123,7 @@ export async function runBash(opts: {
     cmd: spawn.cmd,
     windowsVerbatimArguments: spawn.verbatim,
     cwd,
-    env: childEnv(opts.env),
+    env: childEnv(opts.env, { sanitize: opts.childEnvSanitizationEnabled !== false }),
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",

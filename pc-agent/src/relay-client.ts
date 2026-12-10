@@ -838,5 +838,7 @@ function scopeOf(config: AgentConfig): Scope {
   return {
     activeFolder: config.activeFolder,
     allowedDirectories: Array.isArray(config.allowedDirectories) ? config.allowedDirectories : [],
+    directoryScopeEnabled: config.directoryScopeEnabled !== false,
+    symlinkGuardEnabled: config.symlinkGuardEnabled !== false,
   };
 }

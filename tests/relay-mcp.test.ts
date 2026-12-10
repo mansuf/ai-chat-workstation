@@ -563,6 +563,10 @@ function agentConfigOf(workstation: Workstation): AgentConfig {
     localMcpsDirs: workstation.localMcpsDirs,
     blockedCommands: workstation.blockedCommands,
     blockedCommandsEnabled: workstation.blockedCommandsEnabled,
+    directoryScopeEnabled: workstation.directoryScopeEnabled !== false,
+    symlinkGuardEnabled: workstation.symlinkGuardEnabled !== false,
+    secretFileFilterEnabled: workstation.secretFileFilterEnabled !== false,
+    childEnvSanitizationEnabled: workstation.childEnvSanitizationEnabled !== false,
     shellPreference: workstation.shellPreference,
     permissionMode: workstation.permissionMode,
   };

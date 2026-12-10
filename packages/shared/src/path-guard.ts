@@ -300,11 +300,23 @@ export function realpathAllowMissing(target: string): string {
 export interface ScopeOptions {
   activeFolder: string | null | undefined;
   allowedDirectories: string[];
+  /** When false, paths outside activeFolder and allowedDirectories are permitted (default true). */
+  directoryScopeEnabled?: boolean;
+  /** When false, symlinks inside scope may resolve outside activeFolder / allowedDirectories (default true). */
+  symlinkGuardEnabled?: boolean;
+}
+
+export interface AllowedPathOptions {
+  /** When false, absolute paths outside allowedDirectories are permitted (default true). */
+  directoryScopeEnabled?: boolean;
+  /** When false, symlinks inside allowedDirectories may resolve outside them (default true). */
+  symlinkGuardEnabled?: boolean;
 }
 
 /**
  * Resolves `target` (absolute, or relative to activeFolder) to a canonical absolute path
- * proven to sit inside the active folder and inside one allowed root.
+ * proven to sit inside the active folder and inside one allowed root (when directory scope
+ * and symlink guards are enabled, the default).
  *
  * The active-folder proof runs unconditionally, before the allowed-root one: a link that leaves the
  * active folder must report symlink_escape, and a path the walker cannot prove must not fall through
@@ -316,6 +328,26 @@ export function resolveScopedPath(target: string, opts: ScopeOptions): string {
   }
   assertNoNullByte(target);
   assertNoAlternateDataStream(target);
+
+  const directoryScopeEnabled = opts.directoryScopeEnabled !== false;
+  const symlinkGuardEnabled = opts.symlinkGuardEnabled !== false;
+
+  if (!directoryScopeEnabled) {
+    let abs: string;
+    if (path.isAbsolute(target)) {
+      abs = path.resolve(target);
+    } else {
+      const activeFolder = opts.activeFolder;
+      if (typeof activeFolder !== "string" || activeFolder.trim() === "") {
+        throw new PathScopeError("no_active_folder", "workstation has no active folder configured");
+      }
+      assertNoNullByte(activeFolder);
+      assertNoAlternateDataStream(activeFolder);
+      const activeRoot = resolveRealPath(activeFolder);
+      abs = path.resolve(activeRoot, target);
+    }
+    return resolveRealPath(abs);
+  }
 
   const activeFolder = opts.activeFolder;
   if (typeof activeFolder !== "string" || activeFolder.trim() === "") {
@@ -337,7 +369,7 @@ export function resolveScopedPath(target: string, opts: ScopeOptions): string {
 
   // Every segment is canonicalised here, including the links in a path that does not exist yet.
   const canonical = resolveRealPath(abs);
-  if (!isPathInside(canonical, activeRoot)) {
+  if (symlinkGuardEnabled && !isPathInside(canonical, activeRoot)) {
     throw new PathScopeError("symlink_escape", `symlinked path resolves outside the active folder: ${target}`);
   }
 
@@ -345,7 +377,12 @@ export function resolveScopedPath(target: string, opts: ScopeOptions): string {
   const configuredRoots = opts.allowedDirectories.filter((dir) => typeof dir === "string" && dir.trim() !== "");
   const roots = opts.allowedDirectories.length > 0 ? configuredRoots : [activeFolder];
   // No cross-call cache: an admin config change must take effect on the next tool call.
-  if (!resolveUsableRoots(roots).some((root) => isPathInside(canonical, root))) {
+  const usableRoots = resolveUsableRoots(roots);
+  const rootTarget = symlinkGuardEnabled ? canonical : abs;
+  const inAllowed =
+    usableRoots.some((root) => isPathInside(rootTarget, root)) ||
+    (!symlinkGuardEnabled && roots.some((root) => isPathInside(abs, root)));
+  if (!inAllowed) {
     throw new PathScopeError("outside_scope", `path is outside every allowed directory: ${target}`);
   }
 
@@ -354,14 +391,19 @@ export function resolveScopedPath(target: string, opts: ScopeOptions): string {
 
 /**
  * Resolves `target` (absolute only) to a canonical path proven to sit inside one of
- * `allowedDirectories`. Same defences as resolveScopedPath, minus the active-folder proof: a local
- * skills root is a workstation setting, not a child of the active folder, so containment is decided
- * against the list alone.
+ * `allowedDirectories` (when directory scope and symlink guards are enabled, the default).
+ * Same defences as resolveScopedPath, minus the active-folder proof: a local skills root is a
+ * workstation setting, not a child of the active folder, so containment is decided against the
+ * list alone.
  *
  * The stage order mirrors resolveScopedPath on purpose: a lexical escape reports outside_scope, and
  * only a path the walker canonicalises out of every root reports symlink_escape.
  */
-export function resolveAllowedPath(target: string, allowedDirectories: string[]): string {
+export function resolveAllowedPath(
+  target: string,
+  allowedDirectories: string[],
+  opts?: AllowedPathOptions,
+): string {
   if (typeof target !== "string" || target.trim() === "") {
     throw new PathScopeError("empty_path", "path must be a non-empty string");
   }
@@ -371,6 +413,13 @@ export function resolveAllowedPath(target: string, allowedDirectories: string[])
   // against process.cwd() would contain the path against whichever directory the agent started in.
   if (!path.isAbsolute(target)) {
     throw new PathScopeError("invalid_path", `path must be absolute: ${target}`);
+  }
+
+  const directoryScopeEnabled = opts?.directoryScopeEnabled !== false;
+  const symlinkGuardEnabled = opts?.symlinkGuardEnabled !== false;
+
+  if (!directoryScopeEnabled) {
+    return resolveRealPath(path.resolve(target));
   }
 
   const roots = allowedDirectories.filter((dir) => typeof dir === "string" && dir.trim() !== "");
@@ -388,7 +437,7 @@ export function resolveAllowedPath(target: string, allowedDirectories: string[])
 
   const canonical = resolveRealPath(abs);
   // No cross-call cache: an admin config change must take effect on the next tool call.
-  if (!usableRoots.some((root) => isPathInside(canonical, root))) {
+  if (symlinkGuardEnabled && !usableRoots.some((root) => isPathInside(canonical, root))) {
     throw new PathScopeError("symlink_escape", `symlinked path resolves outside every allowed directory: ${target}`);
   }
 

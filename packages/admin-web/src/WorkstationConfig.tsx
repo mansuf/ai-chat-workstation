@@ -8,12 +8,15 @@ import {
   FolderOpen,
   Home,
   KeyRound,
+  Lock,
+  Monitor,
   RefreshCw,
   RotateCcw,
   Save,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
+  Terminal,
   X,
 } from "lucide-react";
 import { ApiError, api, errorMessage } from "./api.ts";
@@ -87,6 +90,10 @@ interface FormState {
   localMcpsDirs: string[];
   blockedCommands: string[];
   blockedCommandsEnabled: boolean;
+  directoryScopeEnabled: boolean;
+  symlinkGuardEnabled: boolean;
+  secretFileFilterEnabled: boolean;
+  childEnvSanitizationEnabled: boolean;
   shell: ShellKind | "auto";
   customPath: string;
   args: string;
@@ -107,6 +114,10 @@ function toForm(workstation: LiveWorkstation): FormState {
     localMcpsDirs: [...(workstation.localMcpsDirs ?? [])],
     blockedCommands: [...workstation.blockedCommands],
     blockedCommandsEnabled: workstation.blockedCommandsEnabled !== false,
+    directoryScopeEnabled: workstation.directoryScopeEnabled !== false,
+    symlinkGuardEnabled: workstation.symlinkGuardEnabled !== false,
+    secretFileFilterEnabled: workstation.secretFileFilterEnabled !== false,
+    childEnvSanitizationEnabled: workstation.childEnvSanitizationEnabled !== false,
     shell: isAutomaticShell(workstation.shellPreference) ? "auto" : workstation.shellPreference.shell,
     customPath: workstation.shellPreference.customPath ?? "",
     args: (workstation.shellPreference.args ?? []).join(" "),
@@ -187,7 +198,7 @@ export function WorkstationConfig({
   const badge = permissionBadge(workstation.permissionMode);
   const fullAccess = workstation.permissionMode === "full_access";
 
-  const pathInScope = folderInScope(form.activeFolder, form.allowedDirectories);
+  const pathInScope = !form.directoryScopeEnabled || folderInScope(form.activeFolder, form.allowedDirectories);
   const shellStatus = describeShellStatus({
     osPlatform: workstation.osPlatform,
     shellPreference: workstation.shellPreference,
@@ -198,23 +209,33 @@ export function WorkstationConfig({
       ? "A custom shell needs the full path of its executable."
       : null;
 
-  const skillsScopeEntry =
-    form.localSkillsDirs
-      .map((directory) => directory.trim())
-      .filter(Boolean)
-      .find((directory) => !folderInScope(directory, form.allowedDirectories)) ?? null;
+  const skillsScopeEntry = form.directoryScopeEnabled
+    ? (form.localSkillsDirs
+        .map((directory) => directory.trim())
+        .filter(Boolean)
+        .find((directory) => !folderInScope(directory, form.allowedDirectories)) ?? null)
+    : null;
   const skillsScopeError = skillsScopeEntry
     ? `"${skillsScopeEntry}" is not inside this workstation's allowed directories. Add it to Allowed directories first.`
     : null;
 
-  const mcpsScopeEntry =
-    form.localMcpsDirs
-      .map((directory) => directory.trim())
-      .filter(Boolean)
-      .find((directory) => !folderInScope(directory, form.allowedDirectories)) ?? null;
+  const mcpsScopeEntry = form.directoryScopeEnabled
+    ? (form.localMcpsDirs
+        .map((directory) => directory.trim())
+        .filter(Boolean)
+        .find((directory) => !folderInScope(directory, form.allowedDirectories)) ?? null)
+    : null;
   const mcpsScopeError = mcpsScopeEntry
     ? `"${mcpsScopeEntry}" is not inside this workstation's allowed directories. Add it to Allowed directories first.`
     : null;
+
+  const disabledSecurityBuiltIns = [
+    !form.directoryScopeEnabled ? "Directory scope guard" : null,
+    !form.symlinkGuardEnabled ? "Symlink escape protection" : null,
+    !form.secretFileFilterEnabled ? "Secret file filter" : null,
+    !form.childEnvSanitizationEnabled ? "Child env sanitization" : null,
+    !form.blockedCommandsEnabled ? "Blocked commands" : null,
+  ].filter((item): item is string => item !== null);
 
   const defaultPatterns = new Set(DEFAULT_BLOCKED_COMMANDS);
   const customPatterns = form.blockedCommands
@@ -296,6 +317,10 @@ export function WorkstationConfig({
           localMcpsDirs: form.localMcpsDirs.map((directory) => directory.trim()).filter(Boolean),
           blockedCommands: form.blockedCommands.map((pattern) => pattern.trim()).filter(Boolean),
           blockedCommandsEnabled: form.blockedCommandsEnabled,
+          directoryScopeEnabled: form.directoryScopeEnabled,
+          symlinkGuardEnabled: form.symlinkGuardEnabled,
+          secretFileFilterEnabled: form.secretFileFilterEnabled,
+          childEnvSanitizationEnabled: form.childEnvSanitizationEnabled,
           shellPreference,
         },
       );
@@ -530,592 +555,670 @@ export function WorkstationConfig({
         </div>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="Identity" description="Display name and agent credentials.">
-          <Field label="Name" htmlFor="ws-name">
-            <input
-              id="ws-name"
-              value={form.name}
-              onChange={(event) => patch({ name: event.target.value })}
-              className={inputCls}
-              maxLength={80}
-            />
-          </Field>
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-code px-3 py-2.5">
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-text">Agent token</p>
-              <p className="font-mono text-xs text-muted">Stored as an Argon2id hash</p>
-            </div>
-            <Button size="sm" variant="secondary" onClick={() => setRotateOpen(true)}>
-              <KeyRound size={13} aria-hidden="true" />
-              Rotate token
-            </Button>
-          </div>
-        </Panel>
-
-        <Panel
-          title="Active folder"
-          description="Every path the sandbox touches resolves inside this folder."
+      {disabledSecurityBuiltIns.length > 0 ? (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-lg border border-warn-border bg-warn-bg px-3.5 py-2.5 text-xs leading-relaxed text-warn"
         >
-          <Field
-            label="Path"
-            htmlFor="ws-active-folder"
-            error={
-              !pathInScope
-                ? "This folder is not inside an allowed directory; executions will be refused."
-                : null
-            }
-          >
-            <div className="flex flex-wrap gap-2 sm:flex-nowrap">
-              <input
-                id="ws-active-folder"
-                value={form.activeFolder}
-                onChange={(event) => patch({ activeFolder: event.target.value })}
-                className={cx(inputCls, "min-w-0 flex-1 font-mono text-xs")}
-                placeholder="C:\\Users\\you\\projects\\demo"
-                spellCheck={false}
-              />
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => setBrowserTarget({ kind: "activeFolder" })}
-                disabled={!workstation.online}
-                title={workstation.online ? "Browse the PC filesystem" : "Workstation is offline"}
-                className="shrink-0"
-              >
-                <FolderOpen size={14} aria-hidden="true" />
-                Browse
-              </Button>
-            </div>
-          </Field>
-          <p className="text-xs text-muted">
-            {workstation.online
-              ? "Browse reads live directories from the connected PC agent."
-              : "Browsing needs the PC agent online; you can still type a path manually."}
-          </p>
-        </Panel>
+          <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>
+            <strong>Security built-ins relaxed:</strong> {disabledSecurityBuiltIns.join(", ")}. Save changes
+            to push these settings to the PC agent, and re-enable them when no longer needed.
+          </span>
+        </div>
+      ) : null}
 
-        <Panel
-          title="Allowed directories"
-          description="Hard boundary for the scope guard, local skills roots, and local MCP roots."
-          className="lg:col-span-2"
+      <div className="space-y-8">
+        <CategorySection
+          id="category-general"
+          icon={Monitor}
+          title="General & Connection"
+          description="Workstation identity, agent token credentials, and live connection metadata."
         >
-          <div className="space-y-2">
-            {form.allowedDirectories.map((directory, index) => (
-              <div key={index} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Panel title="Identity & credentials" description="Display name and agent authentication token.">
+              <Field label="Display name" htmlFor="ws-name">
                 <input
-                  value={directory}
-                  onChange={(event) => {
-                    const next = [...form.allowedDirectories];
-                    next[index] = event.target.value;
-                    patch({ allowedDirectories: next });
-                  }}
-                  className={cx(inputCls, "min-w-0 flex-1 font-mono text-xs")}
-                  aria-label={`Allowed directory ${index + 1}`}
-                  spellCheck={false}
+                  id="ws-name"
+                  value={form.name}
+                  onChange={(event) => patch({ name: event.target.value })}
+                  className={inputCls}
+                  maxLength={80}
                 />
-                <div className="flex items-center gap-1.5">
+              </Field>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-code px-3 py-2.5">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-text">Agent token</p>
+                  <p className="font-mono text-xs text-muted">
+                    Stored as an Argon2id hash. Rotating disconnects the active agent immediately.
+                  </p>
+                </div>
+                <Button size="sm" variant="secondary" onClick={() => setRotateOpen(true)}>
+                  <KeyRound size={13} aria-hidden="true" />
+                  Rotate token
+                </Button>
+              </div>
+            </Panel>
+
+            <Panel
+              title="Connection & audit status"
+              description="Reported host details and last recorded timestamps."
+            >
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-md border border-border bg-code px-3 py-2.5">
+                  <p className="text-xs text-muted">Last seen</p>
+                  <p className="mt-0.5 text-sm tabular-nums text-text">
+                    {formatDateTime(workstation.lastSeenAt)}
+                  </p>
+                </div>
+                <div className="rounded-md border border-border bg-code px-3 py-2.5">
+                  <p className="text-xs text-muted">Full access acknowledged</p>
+                  <p className="mt-0.5 text-sm tabular-nums text-text">
+                    {workstation.fullAccessAcknowledgedAt
+                      ? formatDateTime(workstation.fullAccessAcknowledgedAt)
+                      : "never"}
+                  </p>
+                </div>
+                <div className="rounded-md border border-border bg-code px-3 py-2.5">
+                  <p className="text-xs text-muted">Host / Platform</p>
+                  <p className="mt-0.5 truncate font-mono text-xs text-text" title={workstation.hostname || "unpaired"}>
+                    {workstation.hostname || "unpaired"} ({workstation.osPlatform || "unknown"}/{workstation.arch || "?"})
+                  </p>
+                </div>
+                <div className="rounded-md border border-border bg-code px-3 py-2.5">
+                  <p className="text-xs text-muted">Agent version</p>
+                  <p className="mt-0.5 font-mono text-xs tabular-nums text-text">
+                    {workstation.agentVersion ?? "not reported"}
+                  </p>
+                </div>
+              </div>
+            </Panel>
+          </div>
+        </CategorySection>
+
+        <CategorySection
+          id="category-workspace"
+          icon={Folder}
+          title="Workspace & Directories"
+          description="Active working directory, filesystem scope boundaries, and local extension roots."
+        >
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Panel
+              title="Active folder"
+              description={
+                form.directoryScopeEnabled
+                  ? "Default working directory. Every relative and sandbox path resolves inside this folder."
+                  : "Default working directory for relative paths. Directory scope guard is disabled, so absolute paths outside this folder are also permitted."
+              }
+            >
+              <Field
+                label="Path"
+                htmlFor="ws-active-folder"
+                error={
+                  !pathInScope
+                    ? "This folder is not inside an allowed directory; executions will be refused while Directory scope guard is enabled."
+                    : null
+                }
+              >
+                <div className="flex flex-wrap gap-2 sm:flex-nowrap">
+                  <input
+                    id="ws-active-folder"
+                    value={form.activeFolder}
+                    onChange={(event) => patch({ activeFolder: event.target.value })}
+                    className={cx(inputCls, "min-w-0 flex-1 font-mono text-xs")}
+                    placeholder="C:\\Users\\you\\projects\\demo"
+                    spellCheck={false}
+                  />
                   <Button
                     size="sm"
                     variant="secondary"
+                    onClick={() => setBrowserTarget({ kind: "activeFolder" })}
                     disabled={!workstation.online}
-                    title={workstation.online ? "Browse PC filesystem" : "Workstation is offline"}
-                    onClick={() => setBrowserTarget({ kind: "allowedDir", index })}
+                    title={workstation.online ? "Browse the PC filesystem" : "Workstation is offline"}
+                    className="shrink-0"
                   >
-                    <FolderOpen size={13} aria-hidden="true" />
+                    <FolderOpen size={14} aria-hidden="true" />
                     Browse
                   </Button>
+                </div>
+              </Field>
+              <p className="text-xs text-muted">
+                {workstation.online
+                  ? "Browse reads live directories from the connected PC agent."
+                  : "Browsing needs the PC agent online; you can still type a path manually."}
+              </p>
+            </Panel>
+
+            <Panel
+              title="Allowed directories"
+              description="Hard boundary for the scope guard, local skills roots, and local MCP roots."
+              badge={
+                !form.directoryScopeEnabled ? <Badge tone="warn">not enforced</Badge> : undefined
+              }
+            >
+              <div className="space-y-2">
+                {form.allowedDirectories.map((directory, index) => (
+                  <div key={index} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+                    <input
+                      value={directory}
+                      onChange={(event) => {
+                        const next = [...form.allowedDirectories];
+                        next[index] = event.target.value;
+                        patch({ allowedDirectories: next });
+                      }}
+                      className={cx(inputCls, "min-w-0 flex-1 font-mono text-xs")}
+                      aria-label={`Allowed directory ${index + 1}`}
+                      spellCheck={false}
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={!workstation.online}
+                        title={workstation.online ? "Browse PC filesystem" : "Workstation is offline"}
+                        onClick={() => setBrowserTarget({ kind: "allowedDir", index })}
+                      >
+                        <FolderOpen size={13} aria-hidden="true" />
+                        Browse
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`Remove allowed directory ${directory || index + 1}`}
+                        onClick={() =>
+                          patch({
+                            allowedDirectories: form.allowedDirectories.filter((_, item) => item !== index),
+                          })
+                        }
+                        className="hover:text-danger"
+                      >
+                        <X size={14} aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+                {form.allowedDirectories.length === 0 ? (
+                  <p className={cx("text-xs", form.directoryScopeEnabled ? "font-medium text-warn" : "text-muted")}>
+                    {form.directoryScopeEnabled
+                      ? "No allowed directories: every execution is refused until at least one is added."
+                      : "No allowed directories configured. Directory scope guard is currently disabled."}
+                  </p>
+                ) : null}
+                <div className="flex flex-wrap gap-2">
                   <Button
                     size="sm"
-                    variant="ghost"
-                    aria-label={`Remove allowed directory ${directory || index + 1}`}
-                    onClick={() =>
-                      patch({
-                        allowedDirectories: form.allowedDirectories.filter((_, item) => item !== index),
-                      })
-                    }
-                    className="hover:text-danger"
+                    variant="secondary"
+                    onClick={() => patch({ allowedDirectories: [...form.allowedDirectories, ""] })}
                   >
-                    <X size={14} aria-hidden="true" />
+                    Add directory
                   </Button>
+                  {workstation.online ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setBrowserTarget({ kind: "allowedDir" })}
+                    >
+                      <FolderOpen size={13} aria-hidden="true" />
+                      Browse and add
+                    </Button>
+                  ) : null}
                 </div>
               </div>
-            ))}
-            {form.allowedDirectories.length === 0 ? (
-              <p className="text-xs font-medium text-warn">
-                No allowed directories: every execution is refused until at least one is added.
-              </p>
-            ) : null}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => patch({ allowedDirectories: [...form.allowedDirectories, ""] })}
-              >
-                Add directory
-              </Button>
-              {workstation.online ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setBrowserTarget({ kind: "allowedDir" })}
-                >
-                  <FolderOpen size={13} aria-hidden="true" />
-                  Browse and add
-                </Button>
-              ) : null}
-            </div>
-          </div>
-        </Panel>
+            </Panel>
 
-        <Panel
-          title="Local skills directories"
-          description="Roots the PC agent searches for local skills, in order. Must sit inside Allowed directories (fallback: <activeFolder>/.skills)."
-        >
-          <div className="space-y-2">
-            {form.localSkillsDirs.map((directory, index) => {
-              const problem = directoryRootProblem(directory, "skills");
-              return (
-                <div key={index} className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-                    <input
-                      value={directory}
-                      onChange={(event) => {
-                        const next = [...form.localSkillsDirs];
-                        next[index] = event.target.value;
-                        patch({ localSkillsDirs: next });
-                      }}
-                      className={cx(inputCls, "min-w-0 flex-1 font-mono text-xs")}
-                      aria-label={`Local skills directory ${index + 1}`}
-                      spellCheck={false}
-                    />
-                    <div className="flex items-center gap-1.5">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={!workstation.online}
-                        title={workstation.online ? "Browse PC filesystem" : "Workstation is offline"}
-                        onClick={() => setBrowserTarget({ kind: "skillsDir", index })}
-                      >
-                        <FolderOpen size={13} aria-hidden="true" />
-                        Browse
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-label={`Remove local skills directory ${directory || index + 1}`}
-                        onClick={() =>
-                          patch({
-                            localSkillsDirs: form.localSkillsDirs.filter((_, item) => item !== index),
-                          })
-                        }
-                        className="hover:text-danger"
-                      >
-                        <X size={14} aria-hidden="true" />
-                      </Button>
-                    </div>
-                  </div>
-                  {problem ? <p className="text-xs text-warn">{problem}</p> : null}
-                </div>
-              );
-            })}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => patch({ localSkillsDirs: [...form.localSkillsDirs, ""] })}
-              >
-                Add directory
-              </Button>
-              {workstation.online ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setBrowserTarget({ kind: "skillsDir" })}
-                >
-                  <FolderOpen size={13} aria-hidden="true" />
-                  Browse and add
-                </Button>
-              ) : null}
-            </div>
-            {skillsScopeError ? (
-              <p role="alert" className="text-xs text-danger">
-                {skillsScopeError}
-              </p>
-            ) : null}
-          </div>
-        </Panel>
-
-        <Panel
-          title="Local MCP directories"
-          description="Roots the PC agent searches for local MCP server folders (mcp.json), in order. Must sit inside Allowed directories (fallback: <activeFolder>/.mcps)."
-        >
-          <div className="space-y-2">
-            {form.localMcpsDirs.map((directory, index) => {
-              const problem = directoryRootProblem(directory, "MCP");
-              return (
-                <div key={index} className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-                    <input
-                      value={directory}
-                      onChange={(event) => {
-                        const next = [...form.localMcpsDirs];
-                        next[index] = event.target.value;
-                        patch({ localMcpsDirs: next });
-                      }}
-                      className={cx(inputCls, "min-w-0 flex-1 font-mono text-xs")}
-                      aria-label={`Local MCP directory ${index + 1}`}
-                      spellCheck={false}
-                    />
-                    <div className="flex items-center gap-1.5">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={!workstation.online}
-                        title={workstation.online ? "Browse PC filesystem" : "Workstation is offline"}
-                        onClick={() => setBrowserTarget({ kind: "mcpsDir", index })}
-                      >
-                        <FolderOpen size={13} aria-hidden="true" />
-                        Browse
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-label={`Remove local MCP directory ${directory || index + 1}`}
-                        onClick={() =>
-                          patch({
-                            localMcpsDirs: form.localMcpsDirs.filter((_, item) => item !== index),
-                          })
-                        }
-                        className="hover:text-danger"
-                      >
-                        <X size={14} aria-hidden="true" />
-                      </Button>
-                    </div>
-                  </div>
-                  {problem ? <p className="text-xs text-warn">{problem}</p> : null}
-                </div>
-              );
-            })}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => patch({ localMcpsDirs: [...form.localMcpsDirs, ""] })}
-              >
-                Add directory
-              </Button>
-              {workstation.online ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setBrowserTarget({ kind: "mcpsDir" })}
-                >
-                  <FolderOpen size={13} aria-hidden="true" />
-                  Browse and add
-                </Button>
-              ) : null}
-            </div>
-            {mcpsScopeError ? (
-              <p role="alert" className="text-xs text-danger">
-                {mcpsScopeError}
-              </p>
-            ) : null}
-          </div>
-        </Panel>
-
-        <Panel
-          title="Blocked commands"
-          description="Case-insensitive regex applied to every bash, background, and stdio MCP spawn when enabled. Invalid patterns fail closed."
-        >
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-code px-3 py-2.5">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <label htmlFor="ws-blocked-enabled" className="text-xs font-medium text-text">
-                    Enforce blocked commands
-                  </label>
-                  <Badge tone={form.blockedCommandsEnabled ? "ok" : "warn"}>
-                    {form.blockedCommandsEnabled ? "enabled" : "disabled"}
-                  </Badge>
-                </div>
-                <p className="mt-0.5 text-xs text-muted">
-                  {form.blockedCommandsEnabled
-                    ? "Built-in presets, custom patterns, and command shape checks run before every spawn."
-                    : "Enforcement is turned off. Presets and custom patterns stay saved below but are bypassed."}
-                </p>
-              </div>
-              <button
-                id="ws-blocked-enabled"
-                type="button"
-                role="switch"
-                aria-checked={form.blockedCommandsEnabled}
-                aria-label="Enforce blocked commands"
-                onClick={() => patch({ blockedCommandsEnabled: !form.blockedCommandsEnabled })}
-                className={cx(
-                  "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border-2 transition-colors duration-150",
-                  form.blockedCommandsEnabled
-                    ? "border-ok-border bg-ok-fill"
-                    : "border-muted bg-border-strong",
-                  FOCUS,
-                )}
-              >
-                <span
-                  aria-hidden="true"
-                  className={cx(
-                    "inline-block size-4 transform rounded-full transition-transform duration-150",
-                    form.blockedCommandsEnabled
-                      ? "translate-x-[22px] bg-ok-fg"
-                      : "translate-x-0.5 bg-surface-elevated",
-                  )}
-                />
-              </button>
-            </div>
-
-            {!form.blockedCommandsEnabled ? (
-              <div
-                role="status"
-                className="flex items-start gap-2 rounded-md border border-warn-border bg-warn-bg px-3 py-2 text-xs text-warn"
-              >
-                <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-                <span>
-                  Blocked-command enforcement is disabled on this workstation. Presets stay listed below and
-                  resume as soon as you re-enable this toggle and save.
-                </span>
-              </div>
-            ) : null}
-
-            <div className={cx(!form.blockedCommandsEnabled && "opacity-70")}>
-              <p className="text-xs font-medium text-text-secondary tabular-nums">
-                Built-in presets ({DEFAULT_BLOCKED_COMMANDS.length}):{" "}
-                {form.blockedCommandsEnabled ? "enforced, read only" : "kept, not enforced while disabled"}
-              </p>
-              <ul
-                aria-label="Built-in blocked command patterns"
-                className="mt-1.5 max-h-40 space-y-0.5 overflow-y-auto rounded-md border border-border bg-code p-2.5 font-mono text-xs text-text-secondary"
-              >
-                {DEFAULT_BLOCKED_COMMANDS.map((pattern) => (
-                  <li key={pattern} className="truncate" title={pattern}>
-                    {pattern}
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div>
-              <p className="text-xs font-medium text-text-secondary tabular-nums">
-                Custom patterns ({customPatterns.length}): additive only
-              </p>
-              <div className="mt-1.5 max-h-56 space-y-2 overflow-y-auto pr-1">
-                {customPatterns.map(({ pattern, index }) => {
-                  const invalid = pattern.trim() !== "" && !isValidPattern(pattern);
+            <Panel
+              title="Local skills directories"
+              description="Roots the PC agent searches for local skills, in order. Must sit inside Allowed directories when scope guard is on (fallback: <activeFolder>/.skills)."
+            >
+              <div className="space-y-2">
+                {form.localSkillsDirs.map((directory, index) => {
+                  const problem = directoryRootProblem(directory, "skills");
                   return (
-                    <div key={index} className="flex gap-2">
-                      <input
-                        value={pattern}
-                        onChange={(event) => {
-                          const next = [...form.blockedCommands];
-                          next[index] = event.target.value;
-                          patch({ blockedCommands: next });
-                        }}
-                        className={cx(
-                          inputCls,
-                          "min-w-0 flex-1 font-mono text-xs",
-                          invalid && "border-danger-border focus-visible:ring-danger",
-                        )}
-                        aria-label={`Custom blocked pattern ${index + 1}`}
-                        aria-invalid={invalid}
-                        title={invalid ? "Invalid regex: blocks every command" : pattern}
-                        spellCheck={false}
-                      />
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-label={`Remove custom blocked pattern ${index + 1}`}
-                        onClick={() =>
-                          patch({
-                            blockedCommands: form.blockedCommands.filter((_, item) => item !== index),
-                          })
-                        }
-                        className="shrink-0 hover:text-danger"
-                      >
-                        <X size={14} aria-hidden="true" />
-                      </Button>
+                    <div key={index} className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+                        <input
+                          value={directory}
+                          onChange={(event) => {
+                            const next = [...form.localSkillsDirs];
+                            next[index] = event.target.value;
+                            patch({ localSkillsDirs: next });
+                          }}
+                          className={cx(inputCls, "min-w-0 flex-1 font-mono text-xs")}
+                          aria-label={`Local skills directory ${index + 1}`}
+                          spellCheck={false}
+                        />
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={!workstation.online}
+                            title={workstation.online ? "Browse PC filesystem" : "Workstation is offline"}
+                            onClick={() => setBrowserTarget({ kind: "skillsDir", index })}
+                          >
+                            <FolderOpen size={13} aria-hidden="true" />
+                            Browse
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label={`Remove local skills directory ${directory || index + 1}`}
+                            onClick={() =>
+                              patch({
+                                localSkillsDirs: form.localSkillsDirs.filter((_, item) => item !== index),
+                              })
+                            }
+                            className="hover:text-danger"
+                          >
+                            <X size={14} aria-hidden="true" />
+                          </Button>
+                        </div>
+                      </div>
+                      {problem ? <p className="text-xs text-warn">{problem}</p> : null}
                     </div>
                   );
                 })}
-                {customPatterns.length === 0 ? (
-                  <p className="text-xs text-muted">
-                    No custom patterns. The built-in presets already block destructive commands.
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => patch({ localSkillsDirs: [...form.localSkillsDirs, ""] })}
+                  >
+                    Add directory
+                  </Button>
+                  {workstation.online ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setBrowserTarget({ kind: "skillsDir" })}
+                    >
+                      <FolderOpen size={13} aria-hidden="true" />
+                      Browse and add
+                    </Button>
+                  ) : null}
+                </div>
+                {skillsScopeError ? (
+                  <p role="alert" className="text-xs text-danger">
+                    {skillsScopeError}
                   </p>
                 ) : null}
               </div>
-              <div className="mt-2.5 flex flex-wrap gap-2">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => patch({ blockedCommands: [...form.blockedCommands, ""] })}
-                >
-                  Add pattern
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setResetBlockedOpen(true)}>
-                  <RotateCcw size={13} aria-hidden="true" />
-                  Remove custom patterns
-                </Button>
-              </div>
-            </div>
-          </div>
-        </Panel>
+            </Panel>
 
-        <Panel
-          title="Shell preference"
-          description="Shell used by tools.bash on the PC agent. Automatic lets the agent pick the best shell for its platform."
+            <Panel
+              title="Local MCP directories"
+              description="Roots the PC agent searches for local MCP server folders (mcp.json), in order. Must sit inside Allowed directories when scope guard is on (fallback: <activeFolder>/.mcps)."
+            >
+              <div className="space-y-2">
+                {form.localMcpsDirs.map((directory, index) => {
+                  const problem = directoryRootProblem(directory, "MCP");
+                  return (
+                    <div key={index} className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+                        <input
+                          value={directory}
+                          onChange={(event) => {
+                            const next = [...form.localMcpsDirs];
+                            next[index] = event.target.value;
+                            patch({ localMcpsDirs: next });
+                          }}
+                          className={cx(inputCls, "min-w-0 flex-1 font-mono text-xs")}
+                          aria-label={`Local MCP directory ${index + 1}`}
+                          spellCheck={false}
+                        />
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={!workstation.online}
+                            title={workstation.online ? "Browse PC filesystem" : "Workstation is offline"}
+                            onClick={() => setBrowserTarget({ kind: "mcpsDir", index })}
+                          >
+                            <FolderOpen size={13} aria-hidden="true" />
+                            Browse
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label={`Remove local MCP directory ${directory || index + 1}`}
+                            onClick={() =>
+                              patch({
+                                localMcpsDirs: form.localMcpsDirs.filter((_, item) => item !== index),
+                              })
+                            }
+                            className="hover:text-danger"
+                          >
+                            <X size={14} aria-hidden="true" />
+                          </Button>
+                        </div>
+                      </div>
+                      {problem ? <p className="text-xs text-warn">{problem}</p> : null}
+                    </div>
+                  );
+                })}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => patch({ localMcpsDirs: [...form.localMcpsDirs, ""] })}
+                  >
+                    Add directory
+                  </Button>
+                  {workstation.online ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setBrowserTarget({ kind: "mcpsDir" })}
+                    >
+                      <FolderOpen size={13} aria-hidden="true" />
+                      Browse and add
+                    </Button>
+                  ) : null}
+                </div>
+                {mcpsScopeError ? (
+                  <p role="alert" className="text-xs text-danger">
+                    {mcpsScopeError}
+                  </p>
+                ) : null}
+              </div>
+            </Panel>
+          </div>
+        </CategorySection>
+
+        <CategorySection
+          id="category-runtime"
+          icon={Terminal}
+          title="Runtime & Shell"
+          description="Command shell selection and live background jobs on this workstation."
         >
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field
-              label="Shell"
-              htmlFor="ws-shell"
-              error={shellPathError}
-              hint={
-                form.shell === "auto"
-                  ? "The agent picks the shell that fits its own platform."
-                  : undefined
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Panel
+              title="Shell preference"
+              description="Shell used by tools.bash on the PC agent. Automatic lets the agent pick the best shell for its platform."
+              className={workstation.online ? undefined : "lg:col-span-2"}
+            >
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field
+                  label="Shell"
+                  htmlFor="ws-shell"
+                  error={shellPathError}
+                  hint={
+                    form.shell === "auto"
+                      ? "The agent picks the shell that fits its own platform."
+                      : undefined
+                  }
+                >
+                  <Select
+                    id="ws-shell"
+                    value={form.shell}
+                    onChange={(event) => patch({ shell: event.target.value as ShellKind | "auto" })}
+                  >
+                    <option value="auto">Automatic (let the agent choose)</option>
+                    {SHELLS.map((shell) => (
+                      <option key={shell.value} value={shell.value}>
+                        {shell.label}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <div className="rounded-md border border-border bg-code px-3 py-2">
+                  <p className="text-xs text-muted">Target workstation</p>
+                  <p className="mt-0.5 text-sm font-medium text-text">{workstation.osPlatform || "unknown OS"}</p>
+                  <p className="mt-0.5 text-xs text-muted">
+                    Resolved on the workstation, never on the admin server.
+                  </p>
+                </div>
+              </div>
+              {form.shell === "custom" ? (
+                <div className="space-y-3">
+                  <Field label="Custom executable path" htmlFor="ws-shell-path">
+                    <input
+                      id="ws-shell-path"
+                      value={form.customPath}
+                      onChange={(event) => patch({ customPath: event.target.value })}
+                      className={cx(inputCls, "font-mono text-xs")}
+                      placeholder="C:\\tools\\nu.exe"
+                      spellCheck={false}
+                    />
+                  </Field>
+                  <Field
+                    label="Extra args"
+                    htmlFor="ws-shell-args"
+                    hint="Space separated, inserted before the command string. Built-in shells use fixed arguments."
+                  >
+                    <input
+                      id="ws-shell-args"
+                      value={form.args}
+                      onChange={(event) => patch({ args: event.target.value })}
+                      className={cx(inputCls, "font-mono text-xs")}
+                      placeholder="--no-config"
+                      spellCheck={false}
+                    />
+                  </Field>
+                </div>
+              ) : null}
+              {shellStatus.actual ? (
+                <p className="text-xs text-text-secondary">
+                  Agent reports: <span className="font-mono text-text">{shellStatus.actual}</span>
+                </p>
+              ) : (
+                <p className="text-xs text-muted">
+                  The agent has not reported a shell yet. It appears here after the agent next connects.
+                </p>
+              )}
+              {shellStatus.warning ? (
+                <div
+                  role="status"
+                  className="flex items-start gap-2 rounded-md border border-warn-border bg-warn-bg px-3 py-2 text-xs text-warn"
+                >
+                  <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  <span>{shellStatus.warning}</span>
+                </div>
+              ) : null}
+            </Panel>
+
+            {workstation.online ? (
+              <BackgroundProcessesPanel workstation={workstation} onOpenProcesses={onOpenProcesses} />
+            ) : null}
+          </div>
+        </CategorySection>
+
+        <CategorySection
+          id="category-security"
+          icon={Lock}
+          title="Security & Permissions"
+          description="Approval gate, toggleable built-in safety guards, and command blocklist rules."
+        >
+          <div className="space-y-4">
+            <Panel
+              title="Permission mode"
+              description="Controls how each execute_code, skill mutation, or MCP call is gated before reaching your PC."
+            >
+              <div className="grid gap-3 md:grid-cols-3">
+                <PermissionCard
+                  title="Request Review"
+                  tone="neutral"
+                  icon={ShieldCheck}
+                  active={workstation.permissionMode === "request_review"}
+                  busy={permissionBusy}
+                  onSelect={() => chooseMode("request_review")}
+                  description="Every request waits for human approval in this console or the local PC popup. Safest default."
+                />
+                <PermissionCard
+                  title="Auto (AI Review)"
+                  tone="accent"
+                  icon={SlidersHorizontal}
+                  active={workstation.permissionMode === "auto"}
+                  busy={permissionBusy}
+                  onSelect={() => chooseMode("auto")}
+                  description="The Jev decision model evaluates each call against your personal policy. Fails closed on error."
+                />
+                <PermissionCard
+                  title="Full Access"
+                  tone="danger"
+                  icon={ShieldAlert}
+                  active={fullAccess}
+                  busy={permissionBusy}
+                  onSelect={() => chooseMode("full_access")}
+                  description="No review gate: requests run immediately. Enabled security built-ins below still apply."
+                />
+              </div>
+            </Panel>
+
+            <Panel
+              title="Security built-ins"
+              description="All built-in guards are enabled by default (fail closed). Disable individual guards only when you explicitly need unrestricted access on this workstation, then click Save changes."
+            >
+              <div className="space-y-2.5">
+                <SecurityToggleRow
+                  id="ws-directory-scope-enabled"
+                  label="Directory scope guard"
+                  enabled={form.directoryScopeEnabled}
+                  onToggle={() => patch({ directoryScopeEnabled: !form.directoryScopeEnabled })}
+                  enabledText="Restricts file, search, folder browser, local skills/MCP roots, and shell cwd paths to Active folder and Allowed directories."
+                  disabledText="Disabled: file, search, folder browser, and shell tools can access paths outside Active folder and Allowed directories."
+                />
+                <SecurityToggleRow
+                  id="ws-symlink-guard-enabled"
+                  label="Symlink escape protection"
+                  enabled={form.symlinkGuardEnabled}
+                  onToggle={() => patch({ symlinkGuardEnabled: !form.symlinkGuardEnabled })}
+                  enabledText="Blocks symlinks and junctions resolving outside scope and skips descending into symlinked directories in listDir."
+                  disabledText="Disabled: symlinks inside scope may resolve to targets outside Active folder / Allowed directories, and listDir follows symlinked directories (cycle-safe)."
+                />
+                <SecurityToggleRow
+                  id="ws-secret-filter-enabled"
+                  label="Secret file filter in search"
+                  enabled={form.secretFileFilterEnabled}
+                  onToggle={() => patch({ secretFileFilterEnabled: !form.secretFileFilterEnabled })}
+                  enabledText="Hides credential files and directories (.env, .env.*, .ssh, .aws, credentials.md, private keys) from glob and grep."
+                  disabledText="Disabled: glob and grep can discover and search inside .env, .ssh, .aws, credentials.md, and private key files."
+                />
+                <SecurityToggleRow
+                  id="ws-child-env-sanitization-enabled"
+                  label="Child environment sanitization"
+                  enabled={form.childEnvSanitizationEnabled}
+                  onToggle={() => patch({ childEnvSanitizationEnabled: !form.childEnvSanitizationEnabled })}
+                  enabledText="Strips loader, shell, and toolchain hook variables (NODE_OPTIONS, LD_*, PATH, GIT_*, etc.) from caller-supplied child environments."
+                  disabledText="Disabled: caller-supplied loader and toolchain env vars are passed to spawned processes. Agent credentials (AGENT_TOKEN, RELAY_URL, DATABASE_URL, etc.) always remain protected."
+                />
+                <SecurityToggleRow
+                  id="ws-blocked-enabled"
+                  label="Enforce blocked commands"
+                  enabled={form.blockedCommandsEnabled}
+                  onToggle={() => patch({ blockedCommandsEnabled: !form.blockedCommandsEnabled })}
+                  enabledText="Built-in destructive-command presets, custom patterns, and structural shell checks run before every bash, background, and stdio MCP spawn."
+                  disabledText="Disabled: presets and custom patterns stay saved below but are bypassed on spawn."
+                />
+              </div>
+
+              {disabledSecurityBuiltIns.length > 0 ? (
+                <div
+                  role="status"
+                  className="flex items-start gap-2 rounded-md border border-warn-border bg-warn-bg px-3 py-2 text-xs text-warn"
+                >
+                  <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    Disabled on this workstation: <strong>{disabledSecurityBuiltIns.join(", ")}</strong>.
+                    Re-enable any toggle and click Save changes to restore full protection.
+                  </span>
+                </div>
+              ) : null}
+            </Panel>
+
+            <Panel
+              title="Blocked command patterns"
+              description="Case-insensitive regex applied to every bash, background, and stdio MCP spawn when Enforce blocked commands is enabled. Invalid patterns fail closed."
+              badge={
+                <Badge tone={form.blockedCommandsEnabled ? "ok" : "warn"}>
+                  {form.blockedCommandsEnabled ? "enforced" : "bypassed"}
+                </Badge>
               }
             >
-              <Select
-                id="ws-shell"
-                value={form.shell}
-                onChange={(event) => patch({ shell: event.target.value as ShellKind | "auto" })}
-              >
-                <option value="auto">Automatic (let the agent choose)</option>
-                {SHELLS.map((shell) => (
-                  <option key={shell.value} value={shell.value}>
-                    {shell.label}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <div className="rounded-md border border-border bg-code px-3 py-2">
-              <p className="text-xs text-muted">Target workstation</p>
-              <p className="mt-0.5 text-sm font-medium text-text">{workstation.osPlatform || "unknown OS"}</p>
-              <p className="mt-0.5 text-xs text-muted">
-                Resolved on the workstation, never on the admin server.
-              </p>
-            </div>
-          </div>
-          {form.shell === "custom" ? (
-            <div className="space-y-3">
-              <Field label="Custom executable path" htmlFor="ws-shell-path">
-                <input
-                  id="ws-shell-path"
-                  value={form.customPath}
-                  onChange={(event) => patch({ customPath: event.target.value })}
-                  className={cx(inputCls, "font-mono text-xs")}
-                  placeholder="C:\\tools\\nu.exe"
-                  spellCheck={false}
-                />
-              </Field>
-              <Field
-                label="Extra args"
-                htmlFor="ws-shell-args"
-                hint="Space separated, inserted before the command string. Built-in shells use fixed arguments."
-              >
-                <input
-                  id="ws-shell-args"
-                  value={form.args}
-                  onChange={(event) => patch({ args: event.target.value })}
-                  className={cx(inputCls, "font-mono text-xs")}
-                  placeholder="--no-config"
-                  spellCheck={false}
-                />
-              </Field>
-            </div>
-          ) : null}
-          {shellStatus.actual ? (
-            <p className="text-xs text-text-secondary">
-              Agent reports: <span className="font-mono text-text">{shellStatus.actual}</span>
-            </p>
-          ) : (
-            <p className="text-xs text-muted">
-              The agent has not reported a shell yet. It appears here after the agent next connects.
-            </p>
-          )}
-          {shellStatus.warning ? (
-            <div
-              role="status"
-              className="flex items-start gap-2 rounded-md border border-warn-border bg-warn-bg px-3 py-2 text-xs text-warn"
-            >
-              <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-              <span>{shellStatus.warning}</span>
-            </div>
-          ) : null}
-        </Panel>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className={cx(!form.blockedCommandsEnabled && "opacity-70")}>
+                  <p className="text-xs font-medium text-text-secondary tabular-nums">
+                    Built-in presets ({DEFAULT_BLOCKED_COMMANDS.length}):{" "}
+                    {form.blockedCommandsEnabled ? "enforced, read only" : "kept, not enforced while disabled"}
+                  </p>
+                  <ul
+                    aria-label="Built-in blocked command patterns"
+                    className="mt-1.5 max-h-56 space-y-0.5 overflow-y-auto rounded-md border border-border bg-code p-2.5 font-mono text-xs text-text-secondary"
+                  >
+                    {DEFAULT_BLOCKED_COMMANDS.map((pattern) => (
+                      <li key={pattern} className="truncate" title={pattern}>
+                        {pattern}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
 
-        <Panel
-          title="Agent connection"
-          description="Token rotation invalidates the current agent session immediately."
-          className="lg:col-span-2"
-        >
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="rounded-md border border-border bg-code px-3 py-2.5">
-              <p className="text-xs text-muted">Last seen</p>
-              <p className="mt-0.5 text-sm tabular-nums text-text">{formatDateTime(workstation.lastSeenAt)}</p>
-            </div>
-            <div className="rounded-md border border-border bg-code px-3 py-2.5">
-              <p className="text-xs text-muted">Full access acknowledged</p>
-              <p className="mt-0.5 text-sm tabular-nums text-text">
-                {workstation.fullAccessAcknowledgedAt
-                  ? formatDateTime(workstation.fullAccessAcknowledgedAt)
-                  : "never"}
-              </p>
-            </div>
+                <div>
+                  <p className="text-xs font-medium text-text-secondary tabular-nums">
+                    Custom patterns ({customPatterns.length}): additive only
+                  </p>
+                  <div className="mt-1.5 max-h-56 space-y-2 overflow-y-auto pr-1">
+                    {customPatterns.map(({ pattern, index }) => {
+                      const invalid = pattern.trim() !== "" && !isValidPattern(pattern);
+                      return (
+                        <div key={index} className="flex gap-2">
+                          <input
+                            value={pattern}
+                            onChange={(event) => {
+                              const next = [...form.blockedCommands];
+                              next[index] = event.target.value;
+                              patch({ blockedCommands: next });
+                            }}
+                            className={cx(
+                              inputCls,
+                              "min-w-0 flex-1 font-mono text-xs",
+                              invalid && "border-danger-border focus-visible:ring-danger",
+                            )}
+                            aria-label={`Custom blocked pattern ${index + 1}`}
+                            aria-invalid={invalid}
+                            title={invalid ? "Invalid regex: blocks every command" : pattern}
+                            spellCheck={false}
+                          />
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label={`Remove custom blocked pattern ${index + 1}`}
+                            onClick={() =>
+                              patch({
+                                blockedCommands: form.blockedCommands.filter((_, item) => item !== index),
+                              })
+                            }
+                            className="shrink-0 hover:text-danger"
+                          >
+                            <X size={14} aria-hidden="true" />
+                          </Button>
+                        </div>
+                      );
+                    })}
+                    {customPatterns.length === 0 ? (
+                      <p className="text-xs text-muted">
+                        No custom patterns. The built-in presets already block destructive commands.
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => patch({ blockedCommands: [...form.blockedCommands, ""] })}
+                    >
+                      Add pattern
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setResetBlockedOpen(true)}>
+                      <RotateCcw size={13} aria-hidden="true" />
+                      Remove custom patterns
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            </Panel>
           </div>
-        </Panel>
-
-        {workstation.online ? (
-          <BackgroundProcessesPanel workstation={workstation} onOpenProcesses={onOpenProcesses} />
-        ) : null}
+        </CategorySection>
       </div>
-
-      <section aria-labelledby="permission-heading" className="space-y-3">
-        <div>
-          <h2 id="permission-heading" className={sectionTitleCls}>
-            Permission mode
-          </h2>
-          <p className="text-xs text-muted">
-            Controls how each execute_code, skill mutation, or MCP call is gated before reaching your PC.
-          </p>
-        </div>
-        <div className="grid gap-3 md:grid-cols-3">
-          <PermissionCard
-            title="Request Review"
-            tone="neutral"
-            icon={ShieldCheck}
-            active={workstation.permissionMode === "request_review"}
-            busy={permissionBusy}
-            onSelect={() => chooseMode("request_review")}
-            description="Every request waits for human approval in this console or the local PC popup. Safest default."
-          />
-          <PermissionCard
-            title="Auto (AI Review)"
-            tone="accent"
-            icon={SlidersHorizontal}
-            active={workstation.permissionMode === "auto"}
-            busy={permissionBusy}
-            onSelect={() => chooseMode("auto")}
-            description="The Jev decision model evaluates each call against your personal policy. Fails closed on error."
-          />
-          <PermissionCard
-            title="Full Access"
-            tone="danger"
-            icon={ShieldAlert}
-            active={fullAccess}
-            busy={permissionBusy}
-            onSelect={() => chooseMode("full_access")}
-            description="No review gate: requests run immediately. Directory scope and blocked commands (when enabled) still apply."
-          />
-        </div>
-      </section>
 
       <FolderBrowserModal
         open={browserTarget !== null}
@@ -1227,22 +1330,111 @@ export function WorkstationConfig({
   );
 }
 
+function CategorySection({
+  id,
+  icon: Icon,
+  title,
+  description,
+  children,
+}: {
+  id: string;
+  icon: typeof Monitor;
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-labelledby={id} className="space-y-3.5">
+      <div className="flex items-start gap-2.5 border-b border-border pb-2.5">
+        <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-surface-subtle text-text-secondary">
+          <Icon size={15} aria-hidden="true" />
+        </div>
+        <div className="min-w-0">
+          <h2 id={id} className={sectionTitleCls}>
+            {title}
+          </h2>
+          <p className="text-xs leading-relaxed text-muted">{description}</p>
+        </div>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function SecurityToggleRow({
+  id,
+  label,
+  enabled,
+  onToggle,
+  enabledText,
+  disabledText,
+}: {
+  id: string;
+  label: string;
+  enabled: boolean;
+  onToggle: () => void;
+  enabledText: string;
+  disabledText: string;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-code px-3 py-2.5">
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor={id} className="text-xs font-medium text-text">
+            {label}
+          </label>
+          <Badge tone={enabled ? "ok" : "warn"}>{enabled ? "enabled" : "disabled"}</Badge>
+        </div>
+        <p className="mt-0.5 text-xs leading-relaxed text-muted">
+          {enabled ? enabledText : disabledText}
+        </p>
+      </div>
+      <button
+        id={id}
+        type="button"
+        role="switch"
+        aria-checked={enabled}
+        aria-label={label}
+        onClick={onToggle}
+        className={cx(
+          "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border-2 transition-colors duration-150",
+          enabled ? "border-ok-border bg-ok-fill" : "border-muted bg-border-strong",
+          FOCUS,
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className={cx(
+            "inline-block size-4 transform rounded-full transition-transform duration-150",
+            enabled ? "translate-x-[22px] bg-ok-fg" : "translate-x-0.5 bg-surface-elevated",
+          )}
+        />
+      </button>
+    </div>
+  );
+}
+
 function Panel({
   title,
   description,
+  badge,
   children,
   className,
 }: {
   title: string;
   description?: string;
+  badge?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
   return (
     <section className={cx("min-w-0 space-y-3 rounded-lg border border-border bg-surface p-4", className)}>
-      <div>
-        <h2 className="text-sm font-semibold text-text">{title}</h2>
-        {description ? <p className="mt-0.5 text-xs leading-relaxed text-muted">{description}</p> : null}
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <h3 className="text-sm font-semibold text-text">{title}</h3>
+          {description ? <p className="mt-0.5 text-xs leading-relaxed text-muted">{description}</p> : null}
+        </div>
+        {badge ? <div className="shrink-0">{badge}</div> : null}
       </div>
       {children}
     </section>
@@ -1291,7 +1483,6 @@ function BackgroundProcessesPanel({
     <Panel
       title="Background processes"
       description="Jobs started through the sandbox on this workstation."
-      className="lg:col-span-2"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs tabular-nums text-muted" aria-live="polite">

@@ -594,17 +594,21 @@ function resolveStdioCwd(cwdSpec: string | undefined, scope: McpScope, mcpFolder
     return mcpFolder;
   }
   const allowed = allowedRootsOf(scopeOf(config));
+  const pathOpts = {
+    directoryScopeEnabled: config.directoryScopeEnabled !== false,
+    symlinkGuardEnabled: config.symlinkGuardEnabled !== false,
+  };
   if (cwdSpec === "active_folder") {
     if (typeof config.activeFolder !== "string" || config.activeFolder.trim() === "") {
       throw new PathScopeError("no_active_folder", "workstation has no active folder configured");
     }
-    const resolved = resolveAllowedPath(config.activeFolder, allowed);
+    const resolved = resolveAllowedPath(config.activeFolder, allowed, pathOpts);
     if (!isDirectory(resolved)) throw new Error(`active folder is not a directory: ${config.activeFolder}`);
     return resolved;
   }
 
   if (path.isAbsolute(cwdSpec)) {
-    const resolved = resolveAllowedPath(cwdSpec, allowed);
+    const resolved = resolveAllowedPath(cwdSpec, allowed, pathOpts);
     if (!isDirectory(resolved)) throw new Error(`MCP cwd is not a directory: ${cwdSpec}`);
     return resolved;
   }
@@ -1093,7 +1097,7 @@ function acquireStdioClient(opts: {
     assertStdioCommandAllowed(opts.config, resolvedCommand, args);
   }
   const cwd = resolveStdioCwd(manifest.cwd, opts.scope, folderPath, opts.config);
-  const env = childEnv(manifest.env);
+  const env = childEnv(manifest.env, { sanitize: opts.config.childEnvSanitizationEnabled !== false });
 
   // Include folderPath in identityKey and configDigest so two local MCPs with the same slug in
   // different directories never collide in the pool (AUD-V20-L13).

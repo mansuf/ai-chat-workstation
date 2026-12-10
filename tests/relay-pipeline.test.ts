@@ -2251,7 +2251,8 @@ describe("AI review metadata sanitisation and bounded body streaming (AUD-V15-M1
     expect(state).not.toContain("\u202e");
     // Inline JSON escapes < and > as \u003c and \u003e.
     expect(lines[2]).toContain("\\u003cdir\\u003e");
-    expect(lines[4]).toContain("\\u003c/blocked_commands\\u003e");
+    const blockedLine = lines.find((line) => line.startsWith("<blocked_commands>"));
+    expect(blockedLine).toContain("\\u003c/blocked_commands\\u003e");
   });
 
   it("readBoundedText stops reading and cancels the underlying stream once maxBytes is reached", async () => {

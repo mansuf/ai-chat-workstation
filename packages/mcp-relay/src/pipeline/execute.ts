@@ -106,6 +106,16 @@ export function truncateText(text: unknown, maxBytes: number): string {
 
 /** Pure path comparison: the relay must not touch the agent's filesystem to decide. */
 export function scopeProblem(workstation: Workstation): string | null {
+  if (workstation.directoryScopeEnabled === false) {
+    for (const dir of workstation.allowedDirectories) {
+      try {
+        assertAllowedDirectory(dir);
+      } catch {
+        return `allowed directory is not an absolute path: ${dir}`;
+      }
+    }
+    return null;
+  }
   if (!workstation.activeFolder) return "workstation has no active folder configured";
   if (workstation.allowedDirectories.length === 0) return "workstation has no allowed directories configured";
   for (const dir of workstation.allowedDirectories) {
@@ -172,6 +182,14 @@ export function staleSnapshotProblem(before: Workstation, after: Workstation): s
     sortedJson(before.blockedCommands) !== sortedJson(after.blockedCommands)
   ) {
     return "workstation blocked-command policy changed while the call was waiting; nothing was executed - retry the call";
+  }
+  if (
+    (before.directoryScopeEnabled !== false) !== (after.directoryScopeEnabled !== false) ||
+    (before.symlinkGuardEnabled !== false) !== (after.symlinkGuardEnabled !== false) ||
+    (before.secretFileFilterEnabled !== false) !== (after.secretFileFilterEnabled !== false) ||
+    (before.childEnvSanitizationEnabled !== false) !== (after.childEnvSanitizationEnabled !== false)
+  ) {
+    return "workstation security built-ins changed while the call was waiting; nothing was executed - retry the call";
   }
   // AUD-V20-M01: localMcpsDirs changes during approval wait could redirect local MCP resolution.
   if (sortedJson(before.localMcpsDirs ?? []) !== sortedJson(after.localMcpsDirs ?? [])) {

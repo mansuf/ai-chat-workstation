@@ -422,4 +422,30 @@ export const migrations: Migration[] = [
     id: "044_user_settings_storage_limits",
     statements: ["ALTER TABLE user_settings ADD COLUMN storage_limits_json JSON NULL"],
   },
+  // Per-workstation toggleable security built-ins (default 1 = enabled / fail-closed).
+  // One statement per entry so every migration remains safely retryable.
+  {
+    id: "045_workstations_directory_scope_enabled",
+    statements: [
+      "ALTER TABLE workstations ADD COLUMN directory_scope_enabled TINYINT(1) NOT NULL DEFAULT 1 AFTER blocked_commands_enabled",
+    ],
+  },
+  {
+    id: "046_workstations_symlink_guard_enabled",
+    statements: [
+      "ALTER TABLE workstations ADD COLUMN symlink_guard_enabled TINYINT(1) NOT NULL DEFAULT 1 AFTER directory_scope_enabled",
+    ],
+  },
+  {
+    id: "047_workstations_secret_file_filter_enabled",
+    statements: [
+      "ALTER TABLE workstations ADD COLUMN secret_file_filter_enabled TINYINT(1) NOT NULL DEFAULT 1 AFTER symlink_guard_enabled",
+    ],
+  },
+  {
+    id: "048_workstations_child_env_sanitization_enabled",
+    statements: [
+      "ALTER TABLE workstations ADD COLUMN child_env_sanitization_enabled TINYINT(1) NOT NULL DEFAULT 1 AFTER secret_file_filter_enabled",
+    ],
+  },
 ];

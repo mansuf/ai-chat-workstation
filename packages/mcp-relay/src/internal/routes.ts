@@ -318,6 +318,10 @@ export function parseAgentConfig(value: unknown, expectedId: string): AgentConfi
   if (activeFolder !== null && typeof activeFolder !== "string") return null;
   if (!isStringArray(record.allowedDirectories) || !isStringArray(record.blockedCommands)) return null;
   if (record.blockedCommandsEnabled !== undefined && typeof record.blockedCommandsEnabled !== "boolean") return null;
+  if (record.directoryScopeEnabled !== undefined && typeof record.directoryScopeEnabled !== "boolean") return null;
+  if (record.symlinkGuardEnabled !== undefined && typeof record.symlinkGuardEnabled !== "boolean") return null;
+  if (record.secretFileFilterEnabled !== undefined && typeof record.secretFileFilterEnabled !== "boolean") return null;
+  if (record.childEnvSanitizationEnabled !== undefined && typeof record.childEnvSanitizationEnabled !== "boolean") return null;
   if (record.localSkillsDirs !== undefined && !isStringArray(record.localSkillsDirs)) return null;
   if (record.localMcpsDirs !== undefined && !isStringArray(record.localMcpsDirs)) return null;
   if (typeof record.permissionMode !== "string" || !PERMISSION_MODES.includes(record.permissionMode)) return null;
@@ -333,6 +337,10 @@ export function parseAgentConfig(value: unknown, expectedId: string): AgentConfi
     localMcpsDirs: mcpsDirectories(record.localMcpsDirs, expectedId),
     blockedCommands: record.blockedCommands,
     blockedCommandsEnabled: record.blockedCommandsEnabled ?? true,
+    directoryScopeEnabled: record.directoryScopeEnabled ?? true,
+    symlinkGuardEnabled: record.symlinkGuardEnabled ?? true,
+    secretFileFilterEnabled: record.secretFileFilterEnabled ?? true,
+    childEnvSanitizationEnabled: record.childEnvSanitizationEnabled ?? true,
     shellPreference: {
       shell: shell.shell as ShellKind,
       ...(typeof shell.customPath === "string" ? { customPath: shell.customPath } : {}),

@@ -70,6 +70,8 @@ function scopeOf(config: AgentConfig): Scope {
   return {
     activeFolder: config.activeFolder,
     allowedDirectories: Array.isArray(config.allowedDirectories) ? config.allowedDirectories : [],
+    directoryScopeEnabled: config.directoryScopeEnabled !== false,
+    symlinkGuardEnabled: config.symlinkGuardEnabled !== false,
   };
 }
 
@@ -103,8 +105,12 @@ function allowedRootsOf(scope: Scope): string[] {
  */
 function resolveSkillRoots(scope: Scope, config: AgentConfig, mode: "scan" | "write", directory?: string): string[] {
   const allowed = allowedRootsOf(scope);
+  const pathOpts = {
+    directoryScopeEnabled: scope.directoryScopeEnabled,
+    symlinkGuardEnabled: scope.symlinkGuardEnabled,
+  };
   // An explicit directory stays fail-closed: the guard's PathScopeError propagates, never a fallback.
-  if (directory !== undefined) return [resolveAllowedPath(directory, allowed)];
+  if (directory !== undefined) return [resolveAllowedPath(directory, allowed, pathOpts)];
 
   const configured = Array.isArray(config.localSkillsDirs) ? config.localSkillsDirs : [];
   const candidates = configured.filter((dir) => typeof dir === "string" && dir.trim() !== "");
@@ -116,7 +122,7 @@ function resolveSkillRoots(scope: Scope, config: AgentConfig, mode: "scan" | "wr
   for (const candidate of candidates) {
     let root: string;
     try {
-      root = resolveAllowedPath(candidate, allowed);
+      root = resolveAllowedPath(candidate, allowed, pathOpts);
     } catch {
       continue;
     }

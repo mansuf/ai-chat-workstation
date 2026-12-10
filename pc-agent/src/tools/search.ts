@@ -2,7 +2,7 @@
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { resolveScopedPath } from "@ai-chat-workstation/shared";
+import { isPathInside, resolveScopedPath } from "@ai-chat-workstation/shared";
 import type { GrepMatch, GrepRequest } from "./grep-match.ts";
 import type { Scope } from "./scope.ts";
 
@@ -48,23 +48,42 @@ function isSecretName(name: string): boolean {
   return lower.startsWith(".env.");
 }
 
-/** A path segment that must not be walked: the repository metadata and every credential file. */
-function isSkippedSegment(segment: string, skipDirs: ReadonlySet<string>): boolean {
+/** A path segment that must not be walked: the repository metadata and (when enabled) credential files. */
+function isSkippedSegment(
+  segment: string,
+  skipDirs: ReadonlySet<string>,
+  secretFileFilterEnabled = true,
+): boolean {
   const dirMatch = process.platform === "win32" ? skipDirs.has(segment.toLowerCase()) : skipDirs.has(segment);
-  return dirMatch || isSecretName(segment);
+  return dirMatch || (secretFileFilterEnabled && isSecretName(segment));
 }
 
 /**
- * True when any segment from activeRoot to `resolvedPath` is skipped (repo metadata or secret
- * dir/file). Checking `path.relative(activeRoot, resolvedPath)` closes both direct entry into a
+ * True when any segment from baseRoot to `resolvedPath` is skipped (repo metadata or secret
+ * dir/file). Checking `path.relative(baseRoot, resolvedPath)` closes both direct entry into a
  * secret directory (e.g. `cwd: ".aws"`, `path: ".ssh/config"`) and in-scope symlinks whose visible
  * name looks benign (`alias.txt -> .env`), because `resolvedPath` is canonicalised (AUD-V15-M13).
+ *
+ * When directoryScopeEnabled or symlinkGuardEnabled is disabled, `resolvedPath` may legitimately
+ * live outside `baseRoot`; in that case only its path segments are checked against `isSkippedSegment`
+ * instead of treating outside-baseRoot as skipped.
  */
-function hasSkippedPathSegment(activeRoot: string, resolvedPath: string, skipDirs: ReadonlySet<string>): boolean {
-  const rel = path.relative(activeRoot, resolvedPath);
-  if (rel === "") return false;
-  if (rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel)) return true;
-  return rel.split(/[\\/]/).some((segment) => segment !== "" && isSkippedSegment(segment, skipDirs));
+function hasSkippedPathSegment(
+  baseRoot: string | null,
+  resolvedPath: string,
+  skipDirs: ReadonlySet<string>,
+  secretFileFilterEnabled = true,
+  strictContainment = true,
+): boolean {
+  if (baseRoot !== null) {
+    const rel = path.relative(baseRoot, resolvedPath);
+    if (rel === "") return false;
+    if (rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel)) {
+      return rel.split(/[\\/]/).some((segment) => segment !== "" && isSkippedSegment(segment, skipDirs, secretFileFilterEnabled));
+    }
+    if (strictContainment) return true;
+  }
+  return resolvedPath.split(/[\\/]/).some((segment) => segment !== "" && isSkippedSegment(segment, skipDirs, secretFileFilterEnabled));
 }
 
 function clampMaxResults(value: number | undefined, ceiling: number): number {
@@ -126,28 +145,45 @@ export function resolveGrepWorkerUrl(baseUrl: string = import.meta.url): string 
   throw new Error("grep worker module not found next to " + baseUrl);
 }
 
-export function globFiles(opts: { scope: Scope; pattern: string; cwd?: string; maxResults?: number }): {
+export function globFiles(opts: {
+  scope: Scope;
+  pattern: string;
+  cwd?: string;
+  maxResults?: number;
+  secretFileFilterEnabled?: boolean;
+}): {
   cwd: string;
   matches: string[];
 } {
   assertPatternInsideRoot(opts.pattern);
-  const activeRoot = resolveScopedPath(".", opts.scope);
+  const secretFilter = opts.secretFileFilterEnabled !== false;
+  const strictContainment = opts.scope.directoryScopeEnabled !== false && opts.scope.symlinkGuardEnabled !== false;
+  const activeRoot =
+    typeof opts.scope.activeFolder === "string" && opts.scope.activeFolder.trim() !== ""
+      ? resolveScopedPath(".", opts.scope)
+      : null;
   const cwd = resolveScopedPath(opts.cwd && opts.cwd.trim() !== "" ? opts.cwd : ".", opts.scope);
-  if (hasSkippedPathSegment(activeRoot, cwd, GLOB_SKIPPED_DIRS)) return { cwd, matches: [] };
+  if (hasSkippedPathSegment(activeRoot, cwd, GLOB_SKIPPED_DIRS, secretFilter, strictContainment)) {
+    return { cwd, matches: [] };
+  }
   if (!statSync(cwd).isDirectory()) throw new Error("not a directory: " + (opts.cwd ?? "."));
   const limit = clampMaxResults(opts.maxResults, MAX_GLOB_RESULTS);
 
   const matches: string[] = [];
   const glob = new Bun.Glob(opts.pattern);
   // dot: true is what makes .github/**, .gitignore and .env.example findable; the secret names are
-  // filtered out one by one instead of hiding every dotfile.
+  // filtered out one by one (when secretFileFilterEnabled is true) instead of hiding every dotfile.
   for (const relative of glob.scanSync({ cwd, onlyFiles: true, dot: true })) {
     if (matches.length >= limit) break;
-    if (relative.split(/[\\/]/).some((segment) => isSkippedSegment(segment, GLOB_SKIPPED_DIRS))) continue;
+    if (relative.split(/[\\/]/).some((segment) => isSkippedSegment(segment, GLOB_SKIPPED_DIRS, secretFilter))) continue;
     const proven = scoped(path.isAbsolute(relative) ? path.resolve(relative) : path.resolve(cwd, relative), opts.scope);
     if (proven === null) continue;
-    if (hasSkippedPathSegment(activeRoot, proven, GLOB_SKIPPED_DIRS)) continue;
-    matches.push(path.relative(cwd, proven).split(path.sep).join("/"));
+    if (hasSkippedPathSegment(activeRoot, proven, GLOB_SKIPPED_DIRS, secretFilter, strictContainment)) continue;
+    const displayPath =
+      strictContainment || isPathInside(proven, cwd)
+        ? path.relative(cwd, proven).split(path.sep).join("/")
+        : relative.split(/[\\/]/).join("/");
+    matches.push(displayPath);
   }
   return { cwd, matches };
 }
@@ -236,10 +272,16 @@ export async function grepFiles(opts: {
   glob?: string;
   caseSensitive?: boolean;
   maxResults?: number;
+  secretFileFilterEnabled?: boolean;
   signal?: AbortSignal;
 }): Promise<{ matches: GrepMatch[] }> {
   if (opts.signal?.aborted) throw new Error("grep aborted");
-  const activeRoot = resolveScopedPath(".", opts.scope);
+  const secretFilter = opts.secretFileFilterEnabled !== false;
+  const strictContainment = opts.scope.directoryScopeEnabled !== false && opts.scope.symlinkGuardEnabled !== false;
+  const activeRoot =
+    typeof opts.scope.activeFolder === "string" && opts.scope.activeFolder.trim() !== ""
+      ? resolveScopedPath(".", opts.scope)
+      : null;
   const searchPath = resolveScopedPath(opts.path && opts.path.trim() !== "" ? opts.path : ".", opts.scope);
   const limit = clampMaxResults(opts.maxResults, MAX_GLOB_RESULTS);
   // Constructing the RegExp is the validation: an unparsable pattern throws before any file is read.
@@ -247,7 +289,9 @@ export async function grepFiles(opts: {
   const globPattern = opts.glob && opts.glob.trim() !== "" ? opts.glob : "**/*";
   assertPatternInsideRoot(globPattern);
 
-  if (hasSkippedPathSegment(activeRoot, searchPath, SKIPPED_DIRS)) return { matches: [] };
+  if (hasSkippedPathSegment(activeRoot, searchPath, SKIPPED_DIRS, secretFilter, strictContainment)) {
+    return { matches: [] };
+  }
 
   const candidates: string[] = [];
   if (statSync(searchPath).isFile()) {
@@ -256,7 +300,7 @@ export async function grepFiles(opts: {
     const glob = new Bun.Glob(globPattern);
     for (const relative of glob.scanSync({ cwd: searchPath, onlyFiles: true, dot: true })) {
       if (candidates.length >= MAX_SCANNED_FILES) break;
-      if (relative.split(/[\\/]/).some((segment) => isSkippedSegment(segment, SKIPPED_DIRS))) continue;
+      if (relative.split(/[\\/]/).some((segment) => isSkippedSegment(segment, SKIPPED_DIRS, secretFilter))) continue;
       candidates.push(path.isAbsolute(relative) ? path.resolve(relative) : path.resolve(searchPath, relative));
     }
   }
@@ -265,7 +309,7 @@ export async function grepFiles(opts: {
   for (const candidate of candidates) {
     const file = scoped(candidate, opts.scope);
     if (file === null) continue;
-    if (hasSkippedPathSegment(activeRoot, file, SKIPPED_DIRS)) continue;
+    if (hasSkippedPathSegment(activeRoot, file, SKIPPED_DIRS, secretFilter, strictContainment)) continue;
     files.push(file);
   }
 

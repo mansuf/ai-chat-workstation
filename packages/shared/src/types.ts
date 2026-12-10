@@ -50,6 +50,14 @@ export interface Workstation {
   blockedCommands: string[];
   /** Whether blocked-command presets, custom patterns and shape checks are enforced on this workstation (default true). */
   blockedCommandsEnabled: boolean;
+  /** Whether filesystem and shell paths are restricted to activeFolder and allowedDirectories (default true). */
+  directoryScopeEnabled?: boolean;
+  /** Whether symlinks resolving outside activeFolder / allowedDirectories are rejected (default true). */
+  symlinkGuardEnabled?: boolean;
+  /** Whether glob and grep hide built-in secret files and directories such as .env and .ssh (default true). */
+  secretFileFilterEnabled?: boolean;
+  /** Whether caller-supplied loader/toolchain env overrides are stripped from spawned children (default true; agent credentials stay protected regardless). */
+  childEnvSanitizationEnabled?: boolean;
   shellPreference: ShellPreference;
   permissionMode: PermissionMode;
   fullAccessAcknowledgedAt: string | null;
@@ -68,6 +76,10 @@ export type AgentConfig = Pick<
   | "localMcpsDirs"
   | "blockedCommands"
   | "blockedCommandsEnabled"
+  | "directoryScopeEnabled"
+  | "symlinkGuardEnabled"
+  | "secretFileFilterEnabled"
+  | "childEnvSanitizationEnabled"
   | "shellPreference"
   | "permissionMode"
 >;
@@ -86,6 +98,10 @@ export interface WorkspaceInfo {
   localSkillsDirs: string[];
   localMcpsDirs: string[];
   blockedCommandsEnabled: boolean;
+  directoryScopeEnabled?: boolean;
+  symlinkGuardEnabled?: boolean;
+  secretFileFilterEnabled?: boolean;
+  childEnvSanitizationEnabled?: boolean;
   permissionMode: PermissionMode;
   shellPreference: ShellPreference;
   isDefault: boolean;

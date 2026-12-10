@@ -2,6 +2,24 @@
 
 Changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-10
+
+Categorized Workstation Details UI and per-workstation toggleable security built-ins across `shared`, `mcp-relay`, `admin-server`, `admin-web`, and `pc-agent`. Adds append-only schema migrations `045` through `048` (48 migrations total) and bumps `RELAY_PROTOCOL_VERSION` to `11` (additive, warning-only compatibility; omitted flags default to `true` fail-closed).
+
+### Added
+
+- Added 4 new per-workstation toggleable security built-ins (default `true` / fail-closed) alongside existing `blockedCommandsEnabled`:
+  - `directoryScopeEnabled` (`directory_scope_enabled`): allows disabling Active Folder / Allowed Directories containment across `resolveScopedPath`, `resolveAllowedPath`, `browseDir`, local skills/MCP root resolution, relay `scopeProblem`, and admin PATCH scope checks while still enforcing NUL-byte and NTFS ADS guards.
+  - `symlinkGuardEnabled` (`symlink_guard_enabled`): allows following symlinks and directory junctions resolving outside scope and descending into symlinked directories in `listDir` with cycle detection (lexical `../` traversal still fails closed when directory scope is enabled).
+  - `secretFileFilterEnabled` (`secret_file_filter_enabled`): allows `glob` and `grep` to discover and search inside `.env`, `.env.*`, `.ssh`, `.aws`, `credentials.md`, and private key files.
+  - `childEnvSanitizationEnabled` (`child_env_sanitization_enabled`): allows caller-supplied loader and toolchain environment overrides (`NODE_OPTIONS`, `GIT_*`, `PATH`, etc.) in `bash`, background processes, and `stdio` MCP servers while **always** protecting agent/server credentials (`AGENT_TOKEN`, `RELAY_URL`, `DATABASE_URL`, `INTERNAL_API_SECRET`, `AI_REVIEW_API_KEY`, etc.).
+- Added `staleSnapshotProblem` guards for all 4 new security flags in `packages/mcp-relay/src/pipeline/execute.ts`, trusted AI reviewer context tags in `packages/mcp-relay/src/pipeline/ai-review.ts`, and `get_workspace_info` reporting in `packages/mcp-relay/src/mcp/tools.ts`.
+- Added dedicated regression and UI contract test suite `tests/security-builtins.test.ts` (1,316 passing tests across 29 files, 1 opt-in MySQL skip, 0 fail).
+
+### Changed
+
+- Reorganized the Workstation Details page (`packages/admin-web/src/WorkstationConfig.tsx`) into 4 clear categorized sections with sub-category panels: **General & Connection**, **Workspace & Directories**, **Runtime & Shell**, and **Security & Permissions**.
+
 ## [1.1.1] - 2026-12-10
 
 Security and UX hardening patch for the Account management screen and permanent account deletion endpoint. Zero new schema migrations are required (reuses `001` through `044`).

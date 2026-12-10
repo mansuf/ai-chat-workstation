@@ -13,6 +13,7 @@ import {
   unlinkSync,
 } from "node:fs";
 import { appendFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import {
   PathScopeError,
@@ -107,7 +108,11 @@ export function deleteFile(opts: { scope: Scope; path: string; recursive?: boole
   // dirname("a/b.txt") is "a", dirname("b.txt") is ".", and the guard resolves "." to the folder.
   const parent = resolveScopedPath(path.dirname(opts.path), opts.scope);
   const target = path.join(parent, path.basename(opts.path));
-  if (target === resolveScopedPath(".", opts.scope)) throw new Error("refusing to delete the active folder root");
+  if (typeof opts.scope.activeFolder === "string" && opts.scope.activeFolder.trim() !== "") {
+    if (target === resolveScopedPath(".", opts.scope)) {
+      throw new Error("refusing to delete the active folder root");
+    }
+  }
   // ".." is a parent reference, not a leaf name: the join would normalise it away and could hand the
   // OS a path above the parent the guard just approved, so that spelling is refused here.
   if (path.dirname(target) !== parent) throw new PathScopeError("outside_scope", "path escapes the active folder: " + opts.path);
@@ -143,7 +148,11 @@ export function deleteFile(opts: { scope: Scope; path: string; recursive?: boole
 export function moveFile(opts: { scope: Scope; from: string; to: string }): { from: string; to: string } {
   const source = resolveScopedPath(opts.from, opts.scope);
   const destination = resolveScopedPath(opts.to, opts.scope);
-  if (source === resolveScopedPath(".", opts.scope)) throw new Error("refusing to move the active folder root");
+  if (typeof opts.scope.activeFolder === "string" && opts.scope.activeFolder.trim() !== "") {
+    if (source === resolveScopedPath(".", opts.scope)) {
+      throw new Error("refusing to move the active folder root");
+    }
+  }
   mkdirSync(path.dirname(destination), { recursive: true });
   try {
     renameSync(source, destination);
@@ -167,6 +176,8 @@ export function listDir(opts: { scope: Scope; path?: string; maxDepth?: number }
   const root = resolveScopedPath(opts.path ?? ".", opts.scope);
   if (!statSync(root).isDirectory()) throw new Error("not a directory: " + (opts.path ?? "."));
   const maxDepth = Math.max(1, Math.min(opts.maxDepth ?? 1, MAX_LIST_DEPTH));
+  const followSymlinkDirs = opts.scope.symlinkGuardEnabled === false;
+  const visited = new Set<string>([root]);
   const entries: DirEntry[] = [];
 
   const walk = (dir: string, depth: number): void => {
@@ -174,7 +185,14 @@ export function listDir(opts: { scope: Scope; path?: string; maxDepth?: number }
       if (entries.length >= MAX_LIST_ENTRIES) return;
       const full = path.join(dir, dirent.name);
       const isLink = dirent.isSymbolicLink();
-      const isDir = dirent.isDirectory();
+      let isDir = dirent.isDirectory();
+      if (isLink && followSymlinkDirs) {
+        try {
+          isDir = statSync(full).isDirectory();
+        } catch {
+          isDir = false;
+        }
+      }
       let sizeBytes: number | null = null;
       if (!isDir && !isLink) {
         try {
@@ -184,16 +202,30 @@ export function listDir(opts: { scope: Scope; path?: string; maxDepth?: number }
         }
       }
       entries.push({ name: dirent.name, path: full, isDir, sizeBytes });
-      // Never follow symlinked directories or Windows directory junctions during traversal: a link
-      // can point outside the active folder or create a directory cycle (AUD-V15-L11).
-      if (isDir && !isLink && depth < maxDepth) {
-        let confirmedLink = false;
-        try {
-          confirmedLink = lstatSync(full).isSymbolicLink();
-        } catch {
-          continue;
+      // Never follow symlinked directories or Windows directory junctions during traversal when
+      // symlinkGuardEnabled is true (default): a link can point outside the active folder or create
+      // a directory cycle (AUD-V15-L11). When symlinkGuardEnabled is false, follow with cycle detection.
+      if (isDir && depth < maxDepth) {
+        if (!followSymlinkDirs) {
+          if (isLink) continue;
+          let confirmedLink = false;
+          try {
+            confirmedLink = lstatSync(full).isSymbolicLink();
+          } catch {
+            continue;
+          }
+          if (!confirmedLink) walk(full, depth + 1);
+        } else {
+          let canonicalDir: string;
+          try {
+            canonicalDir = resolveRealPath(full);
+          } catch {
+            continue;
+          }
+          if (visited.has(canonicalDir)) continue;
+          visited.add(canonicalDir);
+          walk(full, depth + 1);
         }
-        if (!confirmedLink) walk(full, depth + 1);
       }
     }
   };
@@ -260,9 +292,10 @@ function isExistingDir(candidate: string): boolean {
 export function browseDir(scope: Scope, target?: string): DirListing {
   if (typeof target === "string") assertNoNullByte(target);
   if (typeof scope.activeFolder === "string") assertNoNullByte(scope.activeFolder);
-  const roots = browseRoots(scope);
+  const directoryScopeEnabled = scope.directoryScopeEnabled !== false;
+  const roots = directoryScopeEnabled ? browseRoots(scope) : [];
   // Handle a broken, missing, or cyclic activeFolder gracefully by falling back to the first
-  // usable allowed root instead of crashing before browsing starts (AUD-V20-L13).
+  // usable allowed root (or os.homedir() when directory scope is disabled) instead of crashing (AUD-V20-L13).
   let base: string | null = null;
   if (typeof scope.activeFolder === "string" && scope.activeFolder.trim() !== "") {
     try {
@@ -273,12 +306,28 @@ export function browseDir(scope: Scope, target?: string): DirListing {
     }
   }
   if (base === null) {
-    base = roots.find((root) => isExistingDir(root)) ?? roots[0];
+    if (directoryScopeEnabled) {
+      base = roots.find((root) => isExistingDir(root)) ?? roots[0];
+    } else {
+      const configured = (scope.allowedDirectories ?? []).filter((dir) => typeof dir === "string" && dir.trim() !== "");
+      for (const candidate of configured) {
+        try {
+          const canonical = resolveRealPath(candidate);
+          if (isExistingDir(canonical)) {
+            base = canonical;
+            break;
+          }
+        } catch {
+          // Try next configured root.
+        }
+      }
+      base ??= resolveRealPath(os.homedir());
+    }
   }
   const requested = target && target.trim() !== "" ? target.trim() : base;
   const absolute = path.isAbsolute(requested) ? path.resolve(requested) : path.resolve(base, requested);
   const dir = resolveRealPath(absolute);
-  if (!roots.some((root) => isPathInside(dir, root))) {
+  if (directoryScopeEnabled && !roots.some((root) => isPathInside(dir, root))) {
     throw new PathScopeError("outside_scope", "path is outside every allowed directory: " + (target ?? "."));
   }
   let isDirectory = false;
@@ -312,9 +361,11 @@ export function browseDir(scope: Scope, target?: string): DirListing {
   }
   entries.sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name) : a.isDir ? -1 : 1));
 
-  // The parent is offered only while it stays inside one of the roots, so the picker can walk up to
-  // an allowed directory and no further.
+  // The parent is offered only while it stays inside one of the roots (when directory scope is enabled).
   const parentPath = path.dirname(dir);
-  const parent = parentPath === dir || !roots.some((root) => isPathInside(parentPath, root)) ? null : parentPath;
+  const parent =
+    parentPath === dir || (directoryScopeEnabled && !roots.some((root) => isPathInside(parentPath, root)))
+      ? null
+      : parentPath;
   return { path: dir, parent, entries };
 }

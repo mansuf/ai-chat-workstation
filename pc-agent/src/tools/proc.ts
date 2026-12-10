@@ -232,6 +232,8 @@ export function startBackground(opts: {
   blockedPatterns: string[];
   /** When false, blocked-command patterns and shape checks are skipped; defaults to true. */
   blockedCommandsEnabled?: boolean;
+  /** When false, caller-supplied loader/toolchain env overrides are allowed (agent credentials stay protected); defaults to true. */
+  childEnvSanitizationEnabled?: boolean;
   owner: string;
   /** Sandbox deadline: a job must not outlive the run that started it (GWA-L6). */
   signal?: AbortSignal;
@@ -260,7 +262,7 @@ export function startBackground(opts: {
     cmd: spawn.cmd,
     windowsVerbatimArguments: spawn.verbatim,
     cwd,
-    env: childEnv(opts.env),
+    env: childEnv(opts.env, { sanitize: opts.childEnvSanitizationEnabled !== false }),
     stdin: "pipe",
     stdout: "pipe",
     stderr: "pipe",

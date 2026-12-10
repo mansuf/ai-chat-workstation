@@ -269,9 +269,10 @@ describe("WCAG 2.1 AA contrast verification for Light and Dark palettes (R-25, R
   test("Blocked commands switch OFF track, border, and thumb meet >= 3.0:1 WCAG 2.1 SC 1.4.11 contrast in both Light and Dark themes (AUD-V20-L15)", () => {
     // Bind directly to WorkstationConfig.tsx so a future styling regression cannot drift from the CSS tokens tested here.
     const wsConfigSource = readFileSync(path.join(ADMIN_WEB_SRC, "WorkstationConfig.tsx"), "utf8");
-    const switchStart = wsConfigSource.indexOf('id="ws-blocked-enabled"');
-    expect(switchStart).toBeGreaterThan(-1);
-    const switchSnippet = wsConfigSource.slice(switchStart, switchStart + 1200);
+    expect(wsConfigSource).toContain('id="ws-blocked-enabled"');
+    const toggleComponentStart = wsConfigSource.indexOf("function SecurityToggleRow(");
+    expect(toggleComponentStart).toBeGreaterThan(-1);
+    const switchSnippet = wsConfigSource.slice(toggleComponentStart, toggleComponentStart + 1800);
     expect(switchSnippet).toContain('role="switch"');
     expect(switchSnippet).toContain("border-muted bg-border-strong");
     expect(switchSnippet).toContain("bg-surface-elevated");

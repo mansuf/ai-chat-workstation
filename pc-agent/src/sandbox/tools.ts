@@ -136,9 +136,13 @@ export function buildSandboxTools(config: AgentConfig, ownerId: string = randomU
   const scope: Scope = {
     activeFolder: config.activeFolder,
     allowedDirectories: Array.isArray(config.allowedDirectories) ? config.allowedDirectories : [],
+    directoryScopeEnabled: config.directoryScopeEnabled !== false,
+    symlinkGuardEnabled: config.symlinkGuardEnabled !== false,
   };
   const shell = resolveShell(config.shellPreference);
   const blockedCommandsEnabled = config.blockedCommandsEnabled !== false;
+  const secretFileFilterEnabled = config.secretFileFilterEnabled !== false;
+  const childEnvSanitizationEnabled = config.childEnvSanitizationEnabled !== false;
   const blockedPatterns = effectiveBlockedPatterns(config.blockedCommands);
   const records: ToolCallRecord[] = [];
 
@@ -157,6 +161,7 @@ export function buildSandboxTools(config: AgentConfig, ownerId: string = randomU
       shell,
       blockedPatterns,
       blockedCommandsEnabled,
+      childEnvSanitizationEnabled,
       owner: ownerId,
       signal,
     });
@@ -238,6 +243,7 @@ export function buildSandboxTools(config: AgentConfig, ownerId: string = randomU
         pattern: requiredString(input, "pattern"),
         cwd: optionalString(input, "cwd"),
         maxResults: optionalNumber(input, "maxResults"),
+        secretFileFilterEnabled,
       });
     },
     grep: async (args, signal) => {
@@ -249,6 +255,7 @@ export function buildSandboxTools(config: AgentConfig, ownerId: string = randomU
         glob: optionalString(input, "glob"),
         caseSensitive: optionalBoolean(input, "caseSensitive"),
         maxResults: optionalNumber(input, "maxResults"),
+        secretFileFilterEnabled,
         signal,
       });
     },
@@ -266,6 +273,7 @@ export function buildSandboxTools(config: AgentConfig, ownerId: string = randomU
         shell,
         blockedPatterns,
         blockedCommandsEnabled,
+        childEnvSanitizationEnabled,
         timeoutMs: optionalNumber(input, "timeoutMs"),
         signal,
       });

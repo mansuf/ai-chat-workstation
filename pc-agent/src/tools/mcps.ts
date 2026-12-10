@@ -94,6 +94,8 @@ function scopeOf(config: AgentConfig): Scope {
   return {
     activeFolder: config.activeFolder,
     allowedDirectories: Array.isArray(config.allowedDirectories) ? config.allowedDirectories : [],
+    directoryScopeEnabled: config.directoryScopeEnabled !== false,
+    symlinkGuardEnabled: config.symlinkGuardEnabled !== false,
   };
 }
 
@@ -118,9 +120,13 @@ export function allowedRootsOf(scope: Scope): string[] {
  */
 function resolveMcpRoots(scope: Scope, config: AgentConfig, mode: "scan" | "write", directory?: string): string[] {
   const allowed = allowedRootsOf(scope);
+  const pathOpts = {
+    directoryScopeEnabled: scope.directoryScopeEnabled,
+    symlinkGuardEnabled: scope.symlinkGuardEnabled,
+  };
   if (directory !== undefined) {
     const validated = validateMcpDirectory(directory);
-    return [resolveAllowedPath(validated, allowed)];
+    return [resolveAllowedPath(validated, allowed, pathOpts)];
   }
 
   const configured = Array.isArray(config.localMcpsDirs) ? config.localMcpsDirs : [];
@@ -134,7 +140,7 @@ function resolveMcpRoots(scope: Scope, config: AgentConfig, mode: "scan" | "writ
     let root: string;
     try {
       const validated = validateMcpDirectory(candidate);
-      root = resolveAllowedPath(validated, allowed);
+      root = resolveAllowedPath(validated, allowed, pathOpts);
     } catch {
       continue;
     }

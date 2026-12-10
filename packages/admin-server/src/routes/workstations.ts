@@ -47,6 +47,10 @@ export interface WorkstationRow {
   local_mcps_dirs: unknown;
   blocked_commands: unknown;
   blocked_commands_enabled?: number | boolean | null;
+  directory_scope_enabled?: number | boolean | null;
+  symlink_guard_enabled?: number | boolean | null;
+  secret_file_filter_enabled?: number | boolean | null;
+  child_env_sanitization_enabled?: number | boolean | null;
   shell_preference: unknown;
   permission_mode: PermissionMode | null;
   full_access_acknowledged_at: string | null;
@@ -56,7 +60,9 @@ export interface WorkstationRow {
 }
 
 const WORKSTATION_COLUMNS = `id, owner_user_id, name, hostname, os_platform, arch, agent_version, status, last_seen_at, active_folder,
-  allowed_directories, local_skills_dirs, local_mcps_dirs, blocked_commands, blocked_commands_enabled, shell_preference, permission_mode, full_access_acknowledged_at,
+  allowed_directories, local_skills_dirs, local_mcps_dirs, blocked_commands, blocked_commands_enabled,
+  directory_scope_enabled, symlink_guard_enabled, secret_file_filter_enabled, child_env_sanitization_enabled,
+  shell_preference, permission_mode, full_access_acknowledged_at,
   is_default, created_at, updated_at`;
 
 export function mapWorkstation(row: WorkstationRow): Workstation {
@@ -79,6 +85,22 @@ export function mapWorkstation(row: WorkstationRow): Workstation {
       row.blocked_commands_enabled === undefined || row.blocked_commands_enabled === null
         ? true
         : Number(row.blocked_commands_enabled) !== 0 && row.blocked_commands_enabled !== false,
+    directoryScopeEnabled:
+      row.directory_scope_enabled === undefined || row.directory_scope_enabled === null
+        ? true
+        : Number(row.directory_scope_enabled) !== 0 && row.directory_scope_enabled !== false,
+    symlinkGuardEnabled:
+      row.symlink_guard_enabled === undefined || row.symlink_guard_enabled === null
+        ? true
+        : Number(row.symlink_guard_enabled) !== 0 && row.symlink_guard_enabled !== false,
+    secretFileFilterEnabled:
+      row.secret_file_filter_enabled === undefined || row.secret_file_filter_enabled === null
+        ? true
+        : Number(row.secret_file_filter_enabled) !== 0 && row.secret_file_filter_enabled !== false,
+    childEnvSanitizationEnabled:
+      row.child_env_sanitization_enabled === undefined || row.child_env_sanitization_enabled === null
+        ? true
+        : Number(row.child_env_sanitization_enabled) !== 0 && row.child_env_sanitization_enabled !== false,
     shellPreference: parseJsonColumn<ShellPreference>(row.shell_preference, initialShellPreference()),
     permissionMode: row.permission_mode ?? "request_review",
     fullAccessAcknowledgedAt: toIso(row.full_access_acknowledged_at),
@@ -145,7 +167,11 @@ function validateAllowedDirectories(dirs: string[]): string[] {
  * an entry outside `allowedDirectories` is a root the agent would silently drop, so / or C:\ used to
  * be saved and then quietly ignored forever.
  */
-export function validateLocalSkillsDirs(directories: string[], allowedDirectories: string[]): string[] {
+export function validateLocalSkillsDirs(
+  directories: string[],
+  allowedDirectories: string[],
+  directoryScopeEnabled = true,
+): string[] {
   return directories.map((directory) => {
     let validated: string;
     try {
@@ -153,7 +179,7 @@ export function validateLocalSkillsDirs(directories: string[], allowedDirectorie
     } catch (err) {
       throw new ApiError(422, "invalid_skills_directory", err instanceof Error ? err.message : String(err));
     }
-    if (!allowedDirectories.some((allowed) => isInsideDirectory(validated, allowed))) {
+    if (directoryScopeEnabled && !allowedDirectories.some((allowed) => isInsideDirectory(validated, allowed))) {
       // The console renders this verbatim: without the allowed set the operator sees a refusal with
       // no way to tell which directory would have been accepted instead.
       throw new ApiError(
@@ -168,22 +194,29 @@ export function validateLocalSkillsDirs(directories: string[], allowedDirectorie
 
 /**
  * Mirrors `validateLocalSkillsDirs`: shape comes from shared's `validateMcpDirectories`, and every
- * entry must resolve inside `allowedDirectories` so the agent never silently drops an unreachable root.
+ * entry must resolve inside `allowedDirectories` (when directory scope is enabled) so the agent never
+ * silently drops an unreachable root.
  */
-export function validateLocalMcpsDirs(directories: string[], allowedDirectories: string[]): string[] {
+export function validateLocalMcpsDirs(
+  directories: string[],
+  allowedDirectories: string[],
+  directoryScopeEnabled = true,
+): string[] {
   let validatedList: string[];
   try {
     validatedList = validateMcpDirectories(directories);
   } catch (err) {
     throw new ApiError(422, "invalid_mcps_directory", err instanceof Error ? err.message : String(err));
   }
-  for (const validated of validatedList) {
-    if (!allowedDirectories.some((allowed) => isInsideDirectory(validated, allowed))) {
-      throw new ApiError(
-        422,
-        "mcps_directory_outside_allowed",
-        `localMcpsDirs entry ${validated} must be inside one of the allowed directories (${allowedDirectories.join(", ") || "none configured"})`,
-      );
+  if (directoryScopeEnabled) {
+    for (const validated of validatedList) {
+      if (!allowedDirectories.some((allowed) => isInsideDirectory(validated, allowed))) {
+        throw new ApiError(
+          422,
+          "mcps_directory_outside_allowed",
+          `localMcpsDirs entry ${validated} must be inside one of the allowed directories (${allowedDirectories.join(", ") || "none configured"})`,
+        );
+      }
     }
   }
   return validatedList;
@@ -222,6 +255,10 @@ export const patchSchema = z.object({
   localMcpsDirs: z.array(z.string().trim().min(1).max(1024)).max(50).optional(),
   blockedCommands: z.array(z.string().trim().min(1).max(500)).max(500).optional(),
   blockedCommandsEnabled: z.boolean().optional(),
+  directoryScopeEnabled: z.boolean().optional(),
+  symlinkGuardEnabled: z.boolean().optional(),
+  secretFileFilterEnabled: z.boolean().optional(),
+  childEnvSanitizationEnabled: z.boolean().optional(),
   shellPreference: shellSchema.optional(),
   permissionMode: z.enum(["request_review", "auto", "full_access"]).optional(),
   isDefault: z.boolean().optional(),
@@ -306,6 +343,10 @@ export async function pushConfig(workstation: Workstation, call: RelayCaller = r
       localMcpsDirs: workstation.localMcpsDirs,
       blockedCommands: workstation.blockedCommands,
       blockedCommandsEnabled: workstation.blockedCommandsEnabled,
+      directoryScopeEnabled: workstation.directoryScopeEnabled !== false,
+      symlinkGuardEnabled: workstation.symlinkGuardEnabled !== false,
+      secretFileFilterEnabled: workstation.secretFileFilterEnabled !== false,
+      childEnvSanitizationEnabled: workstation.childEnvSanitizationEnabled !== false,
       shellPreference: workstation.shellPreference,
       permissionMode: workstation.permissionMode,
     },
@@ -425,9 +466,10 @@ export async function createWorkstation(ctx: Ctx): Promise<Response> {
     await conn.execute(
       `INSERT INTO workstations
          (id, owner_user_id, name, hostname, os_platform, arch, agent_token_hash, status, allowed_directories,
-          local_skills_dirs, local_mcps_dirs, blocked_commands, blocked_commands_enabled, shell_preference,
-          permission_mode, is_default, created_at, updated_at)
-       VALUES (?, ?, ?, '', 'unknown', 'unknown', ?, 'offline', ?, ?, ?, ?, 1, ?, 'request_review', ?, ?, ?)`,
+          local_skills_dirs, local_mcps_dirs, blocked_commands, blocked_commands_enabled,
+          directory_scope_enabled, symlink_guard_enabled, secret_file_filter_enabled, child_env_sanitization_enabled,
+          shell_preference, permission_mode, is_default, created_at, updated_at)
+       VALUES (?, ?, ?, '', 'unknown', 'unknown', ?, 'offline', ?, ?, ?, ?, 1, 1, 1, 1, 1, ?, 'request_review', ?, ?, ?)`,
       [
         id,
         session.userId,
@@ -472,27 +514,30 @@ export async function updateWorkstation(ctx: Ctx): Promise<Response> {
   const existing = mapWorkstation(existingRow);
   const canonicalId = existing.id;
 
+  const directoryScopeEnabled = body.directoryScopeEnabled ?? existing.directoryScopeEnabled !== false;
   const allowedDirectories = body.allowedDirectories
     ? validateAllowedDirectories(body.allowedDirectories)
     : existing.allowedDirectories;
   const localSkillsDirs = body.localSkillsDirs
-    ? validateLocalSkillsDirs(body.localSkillsDirs, allowedDirectories)
+    ? validateLocalSkillsDirs(body.localSkillsDirs, allowedDirectories, directoryScopeEnabled)
     : existing.localSkillsDirs;
   const localMcpsDirs = body.localMcpsDirs
-    ? validateLocalMcpsDirs(body.localMcpsDirs, allowedDirectories)
+    ? validateLocalMcpsDirs(body.localMcpsDirs, allowedDirectories, directoryScopeEnabled)
     : existing.localMcpsDirs;
-  // A new allowed set can orphan a stored skills or MCP root, so stored lists are re-checked even when
-  // the caller did not resend them: the PATCH fails loudly instead of committing unreachable roots.
-  if (body.allowedDirectories !== undefined && body.localSkillsDirs === undefined) {
-    validateLocalSkillsDirs(existing.localSkillsDirs, allowedDirectories);
+  // A new allowed set (or re-enabling directoryScopeEnabled) can orphan a stored skills or MCP root,
+  // so stored lists are re-checked even when the caller did not resend them: the PATCH fails loudly
+  // instead of committing unreachable roots.
+  const scopeTightened = body.allowedDirectories !== undefined || body.directoryScopeEnabled === true;
+  if (scopeTightened && body.localSkillsDirs === undefined) {
+    validateLocalSkillsDirs(existing.localSkillsDirs, allowedDirectories, directoryScopeEnabled);
   }
-  if (body.allowedDirectories !== undefined && body.localMcpsDirs === undefined) {
-    validateLocalMcpsDirs(existing.localMcpsDirs, allowedDirectories);
+  if (scopeTightened && body.localMcpsDirs === undefined) {
+    validateLocalMcpsDirs(existing.localMcpsDirs, allowedDirectories, directoryScopeEnabled);
   }
   const requestedFolder = body.activeFolder === undefined ? existing.activeFolder : body.activeFolder;
   const activeFolder = requestedFolder && requestedFolder.trim() !== "" ? checkAbsoluteDirectory(requestedFolder) : null;
 
-  if (activeFolder && !allowedDirectories.some((dir) => isInsideDirectory(activeFolder, dir))) {
+  if (directoryScopeEnabled && activeFolder && !allowedDirectories.some((dir) => isInsideDirectory(activeFolder, dir))) {
     throw new ApiError(422, "active_folder_outside_allowed", "activeFolder must be inside one of the allowed directories");
   }
 
@@ -525,6 +570,10 @@ export async function updateWorkstation(ctx: Ctx): Promise<Response> {
   if (body.localMcpsDirs !== undefined) assign("local_mcps_dirs", JSON.stringify(localMcpsDirs));
   if (body.blockedCommands !== undefined) assign("blocked_commands", JSON.stringify(validateBlockedCommands(body.blockedCommands)));
   if (body.blockedCommandsEnabled !== undefined) assign("blocked_commands_enabled", body.blockedCommandsEnabled ? 1 : 0);
+  if (body.directoryScopeEnabled !== undefined) assign("directory_scope_enabled", body.directoryScopeEnabled ? 1 : 0);
+  if (body.symlinkGuardEnabled !== undefined) assign("symlink_guard_enabled", body.symlinkGuardEnabled ? 1 : 0);
+  if (body.secretFileFilterEnabled !== undefined) assign("secret_file_filter_enabled", body.secretFileFilterEnabled ? 1 : 0);
+  if (body.childEnvSanitizationEnabled !== undefined) assign("child_env_sanitization_enabled", body.childEnvSanitizationEnabled ? 1 : 0);
   if (body.shellPreference !== undefined) assign("shell_preference", JSON.stringify(body.shellPreference));
   if (body.permissionMode !== undefined) assign("permission_mode", permissionMode);
   if (enablingFullAccess) assign("full_access_acknowledged_at", now);

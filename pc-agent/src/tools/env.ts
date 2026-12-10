@@ -143,17 +143,28 @@ const LOADER_ENV_NAMES = new Set([
 ]);
 const LOADER_ENV_PREFIX = /^(BUN_|LD_|DYLD_|BASH_FUNC_|GIT_CONFIG_|SSH_ASKPASS|COR_|CORECLR_|NPM_CONFIG_|CARGO_BUILD_)/i;
 
-export function childEnv(extra?: Record<string, string>): Record<string, string> {
+export interface ChildEnvOptions {
+  /**
+   * When true (default), strips loader/runtime/toolchain hook env vars from caller extras.
+   * When false, allows caller extras including loader/toolchain hooks while still ALWAYS
+   * blocking CREDENTIAL_ENV so agent/server secrets are never exposed or overridden.
+   */
+  sanitize?: boolean;
+}
+
+export function childEnv(extra?: Record<string, string>, opts?: ChildEnvOptions): Record<string, string> {
   const env: Record<string, string> = {};
   for (const name of PASSTHROUGH_ENV) {
     const value = process.env[name];
     if (value !== undefined) env[name] = value;
   }
+  const sanitize = opts?.sanitize !== false;
   // Two denylists on the caller's extras only, never a second allowlist: PASSTHROUGH_ENV above
   // keeps copying the agent's own PATH / PATHEXT / COMSPEC / HOME / USERPROFILE / APPDATA / TEMP,
   // which the standard toolchains need, and only a value the caller chose to inject is dropped.
   for (const [name, value] of Object.entries(extra ?? {})) {
-    if (CREDENTIAL_ENV.test(name) || LOADER_ENV_NAMES.has(name.toUpperCase()) || LOADER_ENV_PREFIX.test(name)) continue;
+    if (CREDENTIAL_ENV.test(name)) continue;
+    if (sanitize && (LOADER_ENV_NAMES.has(name.toUpperCase()) || LOADER_ENV_PREFIX.test(name))) continue;
     env[name] = value;
   }
   return env;

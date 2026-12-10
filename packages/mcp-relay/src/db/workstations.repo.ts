@@ -12,6 +12,7 @@ import {
 
 const COLUMNS = `id, owner_user_id, name, hostname, os_platform, arch, agent_version, status, last_seen_at,
   active_folder, allowed_directories, local_skills_dirs, local_mcps_dirs, blocked_commands, blocked_commands_enabled,
+  directory_scope_enabled, symlink_guard_enabled, secret_file_filter_enabled, child_env_sanitization_enabled,
   shell_preference, permission_mode, full_access_acknowledged_at, is_default, created_at, updated_at`;
 
 function permissionMode(value: unknown): PermissionMode {
@@ -40,6 +41,18 @@ function mapRow(row: Record<string, unknown>): Workstation {
     blockedCommandsEnabled: row.blocked_commands_enabled === undefined || row.blocked_commands_enabled === null
       ? true
       : Number(row.blocked_commands_enabled) !== 0 && row.blocked_commands_enabled !== false,
+    directoryScopeEnabled: row.directory_scope_enabled === undefined || row.directory_scope_enabled === null
+      ? true
+      : Number(row.directory_scope_enabled) !== 0 && row.directory_scope_enabled !== false,
+    symlinkGuardEnabled: row.symlink_guard_enabled === undefined || row.symlink_guard_enabled === null
+      ? true
+      : Number(row.symlink_guard_enabled) !== 0 && row.symlink_guard_enabled !== false,
+    secretFileFilterEnabled: row.secret_file_filter_enabled === undefined || row.secret_file_filter_enabled === null
+      ? true
+      : Number(row.secret_file_filter_enabled) !== 0 && row.secret_file_filter_enabled !== false,
+    childEnvSanitizationEnabled: row.child_env_sanitization_enabled === undefined || row.child_env_sanitization_enabled === null
+      ? true
+      : Number(row.child_env_sanitization_enabled) !== 0 && row.child_env_sanitization_enabled !== false,
     shellPreference: parseJsonColumn<ShellPreference>(row.shell_preference, { shell: "bash" }),
     permissionMode: permissionMode(row.permission_mode),
     fullAccessAcknowledgedAt: toIso(row.full_access_acknowledged_at),
@@ -234,6 +247,10 @@ export function toAgentConfig(workstation: Workstation): AgentConfig {
     localMcpsDirs: workstation.localMcpsDirs,
     blockedCommands: workstation.blockedCommands,
     blockedCommandsEnabled: workstation.blockedCommandsEnabled,
+    directoryScopeEnabled: workstation.directoryScopeEnabled !== false,
+    symlinkGuardEnabled: workstation.symlinkGuardEnabled !== false,
+    secretFileFilterEnabled: workstation.secretFileFilterEnabled !== false,
+    childEnvSanitizationEnabled: workstation.childEnvSanitizationEnabled !== false,
     shellPreference: workstation.shellPreference,
     permissionMode: workstation.permissionMode,
   };
