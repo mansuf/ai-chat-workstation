@@ -78,6 +78,8 @@ describe("router.ts: parseRoute and routeToPath", () => {
     expect(parseRoute("/app/history")).toEqual({ kind: "history" });
     expect(parseRoute("/app/settings")).toEqual({ kind: "settings" });
     expect(parseRoute("/app/settings///")).toEqual({ kind: "settings" });
+    expect(parseRoute("/app/account")).toEqual({ kind: "account" });
+    expect(parseRoute("/app/account/")).toEqual({ kind: "account" });
   });
 
   test("returns not_found for unknown routes, nested workstation paths, or bad workstation segments", () => {
@@ -125,6 +127,7 @@ describe("router.ts: parseRoute and routeToPath", () => {
       [{ kind: "oauth" }, "/app/oauth"],
       [{ kind: "history" }, "/app/history"],
       [{ kind: "settings" }, "/app/settings"],
+      [{ kind: "account" }, "/app/account"],
       [{ kind: "not_found", path: "/unknown/" }, "/unknown"],
     ];
 
@@ -140,6 +143,7 @@ describe("router.ts: sanitizeReturnPath open-redirect defense", () => {
     expect(sanitizeReturnPath("/app/")).toBe("/app");
     expect(sanitizeReturnPath("/app/settings")).toBe("/app/settings");
     expect(sanitizeReturnPath("/app/settings/")).toBe("/app/settings");
+    expect(sanitizeReturnPath("/app/account")).toBe("/app/account");
     expect(sanitizeReturnPath("/app/processes?workstation=ws-1")).toBe("/app/processes?workstation=ws-1");
     expect(sanitizeReturnPath("  /app/workstations/ws-1  ")).toBe("/app/workstations/ws-1");
   });
@@ -200,6 +204,7 @@ describe("router.ts: route predicates and document titles", () => {
       { kind: "oauth" },
       { kind: "history" },
       { kind: "settings" },
+      { kind: "account" },
       { kind: "not_found", path: "/nope" },
     ];
 
@@ -208,11 +213,11 @@ describe("router.ts: route predicates and document titles", () => {
     expect(isAuthRoute(routes[2])).toBe(true);
     expect(isConsoleRoute(routes[0])).toBe(false);
     expect(isConsoleRoute(routes[1])).toBe(false);
-    for (const r of routes.slice(3, 11)) {
+    for (const r of routes.slice(3, 12)) {
       expect(isConsoleRoute(r)).toBe(true);
       expect(isAuthRoute(r)).toBe(false);
     }
-    expect(isConsoleRoute(routes[11])).toBe(false);
+    expect(isConsoleRoute(routes[12])).toBe(false);
 
     expect(documentTitleForRoute({ kind: "landing" })).toBe("AI Chat Workstation");
     expect(documentTitleForRoute({ kind: "workstation", id: "ws-1" }, "dev-box")).toBe(

@@ -1,11 +1,13 @@
-/** Login, self-registration, logout, public bootstrap, session introspection and password change. */
+/** Login, self-registration, logout, public bootstrap, session introspection, password change, and account deletion. */
 import {
   execute,
   queryOne,
   toMysqlDate,
+  withTransaction,
   type AdminSessionInfo,
   type AdminUser,
   type PublicBootstrapResponse,
+  type UserRevokeResult,
 } from "@ai-chat-workstation/shared";
 import { z } from "zod";
 import { ApiError, authed, formatErrorSummary, json, jsonError, parseBody, type Ctx } from "../http.ts";
@@ -79,6 +81,10 @@ const failures = new Map<string, FailureEntry>();
 const ipFailures = new Map<string, FailureEntry>();
 const registerIpAttempts = new Map<string, FailureEntry>();
 const passwordChangeFailures = new Map<string, FailureEntry>();
+const deleteAccountFailures = new Map<string, FailureEntry>();
+
+/** Exact confirmation phrase required to permanently delete a user account and all associated data. */
+export const DELETE_ACCOUNT_PHRASE = "DELETE MY ACCOUNT";
 
 const passwordByteLimit = (value: string): boolean => Buffer.byteLength(value, "utf8") <= MAX_PASSWORD_BYTES;
 
@@ -125,6 +131,20 @@ export const passwordSchema = z.object({
     .min(MIN_PASSWORD_LENGTH)
     .max(MAX_PASSWORD_BYTES)
     .refine(passwordByteLimit, { message: `must be at most ${MAX_PASSWORD_BYTES} bytes` }),
+});
+
+export const deleteAccountSchema = z.object({
+  currentPassword: z
+    .string()
+    .min(1, "current password is required")
+    .max(MAX_PASSWORD_BYTES)
+    .refine(passwordByteLimit, { message: `must be at most ${MAX_PASSWORD_BYTES} bytes` }),
+  confirmPhrase: z
+    .string()
+    .trim()
+    .refine((value) => value === DELETE_ACCOUNT_PHRASE, {
+      message: `confirmPhrase must be "${DELETE_ACCOUNT_PHRASE}"`,
+    }),
 });
 
 /** Exported with an explicit map so the eviction policy is testable without a database. */
@@ -554,4 +574,101 @@ export async function changePassword(ctx: Ctx): Promise<Response> {
   // Every other session of this user is gone from the database; close its streams too (AUD-M02).
   hub.closeMatching((owner) => owner.userId === session.userId && owner.sessionId !== session.sessionId);
   return json({ ok: true });
+}
+
+/**
+ * Permanently deletes the authenticated user's account and every piece of data belonging to them:
+ *  1. Verifies the current password (Argon2id + rate limit) and explicit confirmation phrase.
+ *  2. Revokes live MCP sessions, disconnects paired PC agents, expires pending approvals, invalidates
+ *     relay settings cache, and purges per-user global skills and global MCP directories on the relay
+ *     (fail closed if the relay cannot confirm complete storage cleanup).
+ *  3. Atomically removes every database row associated with the user across all tables and deletes
+ *     the user row from `admin_users`.
+ *  4. Closes all active SSE streams for the user and clears the session cookie immediately.
+ */
+export async function deleteAccount(ctx: Ctx): Promise<Response> {
+  const session = authed(ctx);
+  const body = await parseBody(ctx, deleteAccountSchema);
+  if (Buffer.byteLength(body.currentPassword, "utf8") > MAX_PASSWORD_BYTES) {
+    throw new ApiError(422, "validation_failed", `password must be at most ${MAX_PASSWORD_BYTES} bytes`);
+  }
+
+  const now = Date.now();
+  const key = `${session.userId}|${ctx.ip}`;
+  if (isRateLimitedIn(deleteAccountFailures, key, now, MAX_FAILURES)) {
+    return rateLimitedResponse("too many failed account deletion attempts, retry in 5 minutes");
+  }
+  recordFailureIn(deleteAccountFailures, key, now, MAX_TRACKED_FAILURES, MAX_FAILURES);
+
+  let user: { password_hash: string } | null;
+  let valid: boolean;
+  try {
+    user = await queryOne<{ password_hash: string }>(
+      "SELECT password_hash FROM admin_users WHERE id = ? AND is_active = 1 LIMIT 1",
+      [session.userId],
+    );
+    if (!user) {
+      refundFailureIn(deleteAccountFailures, key);
+      throw new ApiError(401, "unauthenticated", "user no longer exists");
+    }
+    valid = await verifyPassword(body.currentPassword, user.password_hash);
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    refundFailureIn(deleteAccountFailures, key);
+    if (err instanceof SemaphoreBusyError) return busyAuthResponse();
+    throw err;
+  }
+
+  if (!valid) {
+    throw new ApiError(403, "invalid_password", "current password is incorrect");
+  }
+
+  deleteAccountFailures.delete(key);
+  passwordChangeFailures.delete(key);
+
+  let revocation: UserRevokeResult;
+  try {
+    revocation = await relayClient.revokeUser(session.userId, { purgeStorage: true }, relayCall);
+  } catch (err) {
+    throw new ApiError(
+      502,
+      "relay_purge_failed",
+      `Could not purge relay storage or disconnect active sessions (${err instanceof Error ? err.message : "relay unreachable"}). Account was not deleted; please retry.`,
+    );
+  }
+
+  if (!revocation.purgedStorage) {
+    throw new ApiError(
+      502,
+      "relay_purge_failed",
+      "Relay could not completely purge global skills and MCP files. Account was not deleted; please retry.",
+    );
+  }
+
+  await withTransaction(async (conn) => {
+    await conn.execute("DELETE FROM oauth_tokens WHERE user_id = ?", [session.userId]);
+    await conn.execute("DELETE FROM oauth_auth_codes WHERE user_id = ?", [session.userId]);
+    await conn.execute("DELETE FROM approval_requests WHERE owner_user_id = ?", [session.userId]);
+    await conn.execute("DELETE FROM command_history WHERE owner_user_id = ?", [session.userId]);
+    await conn.execute("DELETE FROM user_settings WHERE user_id = ?", [session.userId]);
+    await conn.execute("DELETE FROM oauth_clients WHERE owner_user_id = ?", [session.userId]);
+    await conn.execute("DELETE FROM workstations WHERE owner_user_id = ?", [session.userId]);
+    await conn.execute("DELETE FROM admin_sessions WHERE user_id = ?", [session.userId]);
+    const [deletedUser] = await conn.execute("DELETE FROM admin_users WHERE id = ?", [session.userId]);
+    const affected = (deletedUser as { affectedRows?: number } | null)?.affectedRows ?? 0;
+    if (affected !== 1) {
+      throw new ApiError(404, "not_found", "user account no longer exists");
+    }
+  });
+
+  hub.closeSubscribersForUser(session.userId);
+  return json(
+    {
+      ok: true,
+      deleted: true,
+      revocation,
+    },
+    200,
+    { "set-cookie": clearSessionCookie(adminEnv().cookieSecure) },
+  );
 }

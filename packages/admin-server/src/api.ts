@@ -25,6 +25,7 @@ function buildRouter(): Router {
     .post("/api/auth/logout", authRoutes.logout)
     .get("/api/auth/me", authRoutes.me)
     .post("/api/auth/password", authRoutes.changePassword)
+    .post("/api/auth/account/delete", authRoutes.deleteAccount)
     .get("/api/workstations", workstationRoutes.listWorkstations)
     .post("/api/workstations", workstationRoutes.createWorkstation)
     .patch("/api/workstations/:id", workstationRoutes.updateWorkstation)

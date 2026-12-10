@@ -434,3 +434,37 @@ describe("v2.2.0 flat-user console UI contracts (no Users management, self-regis
     expect(settingsSrc).toContain("view.userSettings");
   });
 });
+
+describe("Dedicated Account management UI contracts (v1.1.0)", () => {
+  test("Account.tsx provides password change and permanent deletion with final confirmation modal", () => {
+    const accountSrc = readFileSync(path.join(ADMIN_WEB_SRC, "Account.tsx"), "utf8");
+    expect(accountSrc).toContain("changePassword");
+    expect(accountSrc).toContain("deleteAccount");
+    expect(accountSrc).toContain("DELETE_ACCOUNT_PHRASE");
+    expect(accountSrc).toContain('id="change-password"');
+    expect(accountSrc).toContain('id="delete-account"');
+    expect(accountSrc).toContain('id="open-delete-account-modal"');
+    expect(accountSrc).toContain('id="confirm-delete-account-btn"');
+    expect(accountSrc).toContain('id="delete-account-password"');
+    expect(accountSrc).toContain('id="delete-account-phrase"');
+    expect(accountSrc).toContain('id="delete-account-ack"');
+    expect(accountSrc).toContain("Final confirmation: delete your account?");
+    expect(accountSrc).toContain("onAccountDeleted()");
+    expect(accountSrc).not.toContain("\u2014");
+    expect(accountSrc).not.toContain("\u2013");
+
+    const apiSrc = readFileSync(path.join(ADMIN_WEB_SRC, "api.ts"), "utf8");
+    expect(apiSrc).toContain('"/auth/password"');
+    expect(apiSrc).toContain('"/auth/account/delete"');
+    expect(apiSrc).toMatch(/export\s+function\s+deleteAccount\b/);
+  });
+
+  test("App.tsx wires Account navigation and replaces the old PasswordModal", () => {
+    const appSrc = readFileSync(path.join(ADMIN_WEB_SRC, "App.tsx"), "utf8");
+    expect(appSrc).toContain('{ kind: "account", label: "Account"');
+    expect(appSrc).toContain('route.kind === "account"');
+    expect(appSrc).toContain("AccountScreen");
+    expect(appSrc).toContain("handleAccountDeleted");
+    expect(appSrc).not.toContain("PasswordModal");
+  });
+});

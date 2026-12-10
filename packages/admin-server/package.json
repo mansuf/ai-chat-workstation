@@ -1,6 +1,6 @@
 {
   "name": "@mansuf/ai-chat-workstation-admin",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Admin API, landing page, and Control Console for AI Chat Workstation.",
   "license": "MIT",
   "author": "Rahman Yusuf <me@mansuf.link>",

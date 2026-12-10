@@ -27,6 +27,8 @@ import {
   type SkillFileMap,
   type SkillSummary,
   type StorageLimitsHostCaps,
+  type UserRevokeRequest,
+  type UserRevokeResult,
 } from "@ai-chat-workstation/shared";
 import { adminEnv } from "./env.ts";
 
@@ -278,6 +280,14 @@ export const relayClient = {
 
   async invalidateUserSettings(userId: string, call: RelayCallFn = relayCall): Promise<void> {
     await call<unknown>("POST", RELAY_INTERNAL_PATHS.userSettingsInvalidate(userId), {});
+  },
+
+  revokeUser(
+    userId: string,
+    body: UserRevokeRequest = { purgeStorage: true },
+    call: RelayCallFn = relayCall,
+  ): Promise<UserRevokeResult> {
+    return call<UserRevokeResult>("POST", RELAY_INTERNAL_PATHS.userRevoke(userId), body);
   },
 
   closeOAuthClientSessions(clientId: string, call: RelayCallFn = relayCall): Promise<unknown> {

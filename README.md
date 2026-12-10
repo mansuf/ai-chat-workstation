@@ -7,7 +7,7 @@ AI Chat Workstation is a self-hosted, multi-user Model Context Protocol (MCP) co
 
 Connected clients get 15 MCP tools: `execute_code` (which runs TypeScript inside a QuickJS WASM sandbox with 19 async workstation APIs), read-only `get_workspace_info` and `list_workstations`, five skill tools (`list_skills`, `read_skill`, `add_skill`, `update_skill`, `remove_skill`), and seven local and global MCP tools (`list_mcps`, `read_mcp`, `add_mcp`, `update_mcp`, `remove_mcp`, `list_mcp_tools`, `call_mcp_tool`). Configured MCP servers always execute on your PC Agent, never on the relay.
 
-All accounts are flat, equal, and isolated at the data layer. Self-registration is enabled by default and can be locked down with `ALLOW_REGISTRATION=false`. Each user owns their own workstations, OAuth clients, global skills and MCP libraries, approval popups, command history, and optional Auto Mode AI review policy.
+All accounts are flat, equal, and isolated at the data layer. Self-registration is enabled by default and can be locked down with `ALLOW_REGISTRATION=false`. Each user owns their own workstations, OAuth clients, global skills and MCP libraries, approval popups, command history, optional Auto Mode AI review policy, and a dedicated **Account** screen (`/app/account`) for changing their password or permanently deleting their account and all associated database records and relay storage.
 
 Each workstation runs in one of three permission modes:
 

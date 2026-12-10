@@ -101,6 +101,8 @@ describe("csrf constant-time comparison", () => {
     expect(isPublicApiRoute("POST", "/api/auth/register")).toBe(true);
     expect(isPublicApiRoute("POST", "/api/auth/logout")).toBe(false);
     expect(isPublicApiRoute("POST", "/api/auth/password")).toBe(false);
+    expect(isPublicApiRoute("POST", "/api/auth/account/delete")).toBe(false);
+    expect(requiresCsrf("POST", "/api/auth/account/delete")).toBe(true);
   });
 });
 

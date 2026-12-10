@@ -12,7 +12,8 @@ export type ConsoleNavKind =
   | "mcps"
   | "oauth"
   | "history"
-  | "settings";
+  | "settings"
+  | "account";
 
 export type ConsoleRoute =
   | { kind: "overview" }
@@ -22,7 +23,8 @@ export type ConsoleRoute =
   | { kind: "mcps" }
   | { kind: "oauth" }
   | { kind: "history" }
-  | { kind: "settings" };
+  | { kind: "settings" }
+  | { kind: "account" };
 
 export type AppRoute =
   | { kind: "landing" }
@@ -139,6 +141,7 @@ export function parseRoute(pathname: string, search = ""): AppRoute {
   if (clean === "/app/oauth") return { kind: "oauth" };
   if (clean === "/app/history") return { kind: "history" };
   if (clean === "/app/settings") return { kind: "settings" };
+  if (clean === "/app/account") return { kind: "account" };
 
   return { kind: "not_found", path: clean };
 }
@@ -184,6 +187,8 @@ export function routeToPath(route: AppRoute): string {
       return "/app/history";
     case "settings":
       return "/app/settings";
+    case "account":
+      return "/app/account";
     case "not_found":
       return normalizePathname(route.path);
   }
@@ -198,7 +203,8 @@ export function isConsoleRoute(route: AppRoute): route is ConsoleRoute {
     route.kind === "mcps" ||
     route.kind === "oauth" ||
     route.kind === "history" ||
-    route.kind === "settings"
+    route.kind === "settings" ||
+    route.kind === "account"
   );
 }
 
@@ -241,6 +247,8 @@ export function documentTitleForRoute(route: AppRoute, workstationName?: string 
       return "History | AI Chat Workstation";
     case "settings":
       return "Settings | AI Chat Workstation";
+    case "account":
+      return "Account | AI Chat Workstation";
     case "not_found":
       return "Page not found | AI Chat Workstation";
   }

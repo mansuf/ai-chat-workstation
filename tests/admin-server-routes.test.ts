@@ -29,6 +29,7 @@ import { API_SECURITY_HEADERS, ApiError, type Ctx } from "../packages/admin-serv
 import { resolveApiClientIp } from "../packages/admin-server/src/index.ts";
 import { handleInternalEvents, MAX_INTERNAL_EVENT_BYTES } from "../packages/admin-server/src/internal/events.ts";
 import { internalPeerProblem } from "../packages/admin-server/src/internal/peer-guard.ts";
+import { hub } from "../packages/admin-server/src/realtime/hub.ts";
 import { assertSafeRelayPath, RELAY_TIMEOUT_MS, RelayError } from "../packages/admin-server/src/relay-client.ts";
 import {
   DETAIL_COLUMNS,
@@ -60,6 +61,9 @@ import {
 } from "../packages/admin-server/src/routes/oauth-clients.ts";
 import {
   createConcurrencyLimiter,
+  DELETE_ACCOUNT_PHRASE,
+  deleteAccount,
+  deleteAccountSchema,
   FAILURE_WINDOW_MS,
   type FailureEntry,
   isRateLimitedIn,
@@ -75,6 +79,7 @@ import {
   refundFailureIn,
   SemaphoreBusyError,
 } from "../packages/admin-server/src/routes/auth.ts";
+import { hashPassword } from "../packages/admin-server/src/auth/password.ts";
 import {
   AUTO_SHELL_PREFERENCE,
   checkAbsoluteDirectory,
@@ -173,6 +178,7 @@ const db = {
   clients: [] as unknown[],
   settings: [] as unknown[],
   userSettings: [] as unknown[],
+  users: [] as unknown[],
   sessions: [] as unknown[],
   /** affectedRows a revoke reports: the counters in the response are the database's answer, not a constant. */
   revokedTokens: 2,
@@ -185,6 +191,7 @@ function selectRows(sql: string): unknown[] {
   if (/FROM oauth_clients/.test(sql)) return db.clients;
   if (/FROM system_settings/.test(sql)) return db.settings;
   if (/FROM user_settings/.test(sql)) return db.userSettings;
+  if (/FROM admin_users/.test(sql)) return db.users;
   if (/FROM admin_sessions/.test(sql)) return db.sessions;
   return [];
 }
@@ -282,6 +289,7 @@ beforeEach(() => {
   db.clients = [];
   db.settings = [];
   db.userSettings = [];
+  db.users = [];
   db.sessions = [];
   db.revokedTokens = 2;
   db.usedAuthCodes = 1;
@@ -2670,5 +2678,192 @@ describe("public bootstrap, TRUSTED_PROXIES, custom endpointPath, and storageLim
     const getView = (await getRes.json()) as SettingsView;
     expect(getView.userSettings.storageLimits).toEqual(validLimits);
     expect(getView.storageLimitsHostCaps).toEqual(hostCaps);
+  });
+});
+
+/* ------------------------------------------------------------------------------------------------
+ * Account deletion (POST /api/auth/account/delete): full database + relay storage + session wipe
+ * ---------------------------------------------------------------------------------------------- */
+
+describe("POST /api/auth/account/delete", () => {
+  test("deleteAccountSchema requires currentPassword and exact confirmation phrase", () => {
+    expect(
+      deleteAccountSchema.safeParse({
+        currentPassword: "correct-horse-battery-staple",
+        confirmPhrase: DELETE_ACCOUNT_PHRASE,
+      }).success,
+    ).toBe(true);
+    expect(
+      deleteAccountSchema.safeParse({
+        currentPassword: "",
+        confirmPhrase: DELETE_ACCOUNT_PHRASE,
+      }).success,
+    ).toBe(false);
+    expect(
+      deleteAccountSchema.safeParse({
+        currentPassword: "correct-horse-battery-staple",
+        confirmPhrase: "delete my account",
+      }).success,
+    ).toBe(false);
+  });
+
+  test("rejects wrong password with 403 without touching relay or deleting rows", async () => {
+    const hash = await hashPassword("correct-password-12345");
+    db.users = [{ id: TEST_USER_ID, password_hash: hash }];
+
+    let caught: unknown = null;
+    try {
+      await deleteAccount(
+        fakeCtx(
+          "/api/auth/account/delete",
+          {},
+          { currentPassword: "wrong-password-12345", confirmPhrase: DELETE_ACCOUNT_PHRASE },
+          "POST",
+          {},
+          "10.10.0.1",
+        ),
+      );
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(ApiError);
+    expect((caught as ApiError).status).toBe(403);
+    expect((caught as ApiError).code).toBe("invalid_password");
+    expect(relay.calls).toHaveLength(0);
+    expect(db.writes).toHaveLength(0);
+  });
+
+  test("fails closed with 502 if relay purge fails or reports purgedStorage=false without deleting database rows", async () => {
+    const hash = await hashPassword("correct-password-12345");
+    db.users = [{ id: TEST_USER_ID, password_hash: hash }];
+
+    // 1. Relay unreachable
+    relay.answer = null;
+    let unreachableErr: unknown = null;
+    try {
+      await deleteAccount(
+        fakeCtx(
+          "/api/auth/account/delete",
+          {},
+          { currentPassword: "correct-password-12345", confirmPhrase: DELETE_ACCOUNT_PHRASE },
+          "POST",
+          {},
+          "10.10.0.2",
+        ),
+      );
+    } catch (err) {
+      unreachableErr = err;
+    }
+    expect(unreachableErr).toBeInstanceOf(ApiError);
+    expect((unreachableErr as ApiError).status).toBe(502);
+    expect((unreachableErr as ApiError).code).toBe("relay_purge_failed");
+    expect(db.writes).toHaveLength(0);
+
+    // 2. Relay returns purgedStorage: false
+    relay.calls = [];
+    relay.answer = () => ({
+      closedSessions: 1,
+      disconnectedWorkstations: 1,
+      expiredApprovals: 0,
+      purgedStorage: false,
+    });
+    let partialErr: unknown = null;
+    try {
+      await deleteAccount(
+        fakeCtx(
+          "/api/auth/account/delete",
+          {},
+          { currentPassword: "correct-password-12345", confirmPhrase: DELETE_ACCOUNT_PHRASE },
+          "POST",
+          {},
+          "10.10.0.3",
+        ),
+      );
+    } catch (err) {
+      partialErr = err;
+    }
+    expect(partialErr).toBeInstanceOf(ApiError);
+    expect((partialErr as ApiError).status).toBe(502);
+    expect((partialErr as ApiError).code).toBe("relay_purge_failed");
+    expect(db.writes).toHaveLength(0);
+  });
+
+  test("purges relay storage, deletes all user tables + admin_users in transaction, closes SSE streams, and clears session cookie", async () => {
+    const hash = await hashPassword("correct-password-12345");
+    db.users = [{ id: TEST_USER_ID, password_hash: hash }];
+    relay.answer = () => ({
+      closedSessions: 2,
+      disconnectedWorkstations: 1,
+      expiredApprovals: 1,
+      purgedStorage: true,
+    });
+
+    const userAbort = new AbortController();
+    const sseRes = hub.stream(
+      new Request("http://127.0.0.1:8121/api/events", { signal: userAbort.signal }),
+      { sessionId: "sess-1", userId: TEST_USER_ID, expiresAt: "2099-01-01T00:00:00.000Z" },
+    );
+    const reader = sseRes.body!.getReader();
+    await reader.read(); // drain ": connected"
+
+    try {
+      const res = await deleteAccount(
+        fakeCtx(
+          "/api/auth/account/delete",
+          {},
+          { currentPassword: "correct-password-12345", confirmPhrase: DELETE_ACCOUNT_PHRASE },
+          "POST",
+          {},
+          "10.10.0.4",
+        ),
+      );
+      expect(res.status).toBe(200);
+      const setCookie = res.headers.get("set-cookie") ?? "";
+      expect(setCookie).toContain("acw_session=");
+      expect(setCookie).toContain("Max-Age=0");
+
+      const payload = (await res.json()) as {
+        ok: boolean;
+        deleted: boolean;
+        revocation: { purgedStorage: boolean; closedSessions: number; disconnectedWorkstations: number };
+      };
+      expect(payload.ok).toBe(true);
+      expect(payload.deleted).toBe(true);
+      expect(payload.revocation.purgedStorage).toBe(true);
+
+      // Relay revoke called with purgeStorage: true before DB deletes
+      expect(relay.calls).toHaveLength(1);
+      expect(relay.calls[0]?.method).toBe("POST");
+      expect(relay.calls[0]?.path).toBe(RELAY_INTERNAL_PATHS.userRevoke(TEST_USER_ID));
+      expect(relay.calls[0]?.body).toEqual({ purgeStorage: true });
+
+      const deleteSqls = db.writes.map((w) => w.sql);
+      for (const expectedTable of [
+        "DELETE FROM oauth_tokens WHERE user_id = ?",
+        "DELETE FROM oauth_auth_codes WHERE user_id = ?",
+        "DELETE FROM approval_requests WHERE owner_user_id = ?",
+        "DELETE FROM command_history WHERE owner_user_id = ?",
+        "DELETE FROM user_settings WHERE user_id = ?",
+        "DELETE FROM oauth_clients WHERE owner_user_id = ?",
+        "DELETE FROM workstations WHERE owner_user_id = ?",
+        "DELETE FROM admin_sessions WHERE user_id = ?",
+        "DELETE FROM admin_users WHERE id = ?",
+      ]) {
+        expect(deleteSqls).toContain(expectedTable);
+      }
+
+      // Verify every delete bound TEST_USER_ID
+      for (const write of db.writes) {
+        expect(write.params).toEqual([TEST_USER_ID]);
+      }
+
+      // SSE stream for deleted user is closed immediately
+      const nextRead = await reader.read();
+      expect(nextRead.done).toBe(true);
+    } finally {
+      userAbort.abort();
+      await reader.cancel().catch(() => undefined);
+    }
   });
 });

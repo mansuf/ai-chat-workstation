@@ -584,6 +584,17 @@ export type SseEvent = {
 export type LoginResponse = AuthResponsePayload;
 export type MeResponse = AuthResponsePayload;
 
+export interface DeleteAccountResult {
+  ok: boolean;
+  deleted: boolean;
+  revocation?: {
+    closedSessions: number;
+    disconnectedWorkstations: number;
+    purgedStorage: boolean;
+    expiredApprovals?: number;
+  };
+}
+
 export interface AiReviewTestResult {
   ok: boolean;
   status: number;

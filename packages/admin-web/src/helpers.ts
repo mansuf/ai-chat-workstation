@@ -29,6 +29,7 @@ export const MAX_PASSWORD_BYTES = 1_024;
 export const MIN_USERNAME_LENGTH = 3;
 export const MAX_USERNAME_LENGTH = 64;
 export const USERNAME_PATTERN = /^[a-zA-Z0-9._-]+$/;
+export const DELETE_ACCOUNT_PHRASE = "DELETE MY ACCOUNT";
 
 /** Normalizes both `{ user: AdminSessionInfo }` and `{ user: { id, ... }, csrfToken }` responses. */
 export function normalizeAuthSession(payload: AuthResponsePayload): ConsoleSession {

@@ -2,6 +2,20 @@
 
 Changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-10
+
+Added a dedicated **Account** management console screen (`/app/account`) with inline password rotation and permanent full-wipe account deletion (`POST /api/auth/account/delete`). Zero new schema migrations are required (reuses `001` through `044`).
+
+### Added
+
+- Added `POST /api/auth/account/delete` in `packages/admin-server/src/routes/auth.ts` and `packages/admin-server/src/api.ts` plus `relayClient.revokeUser()` in `packages/admin-server/src/relay-client.ts`. The endpoint requires an authenticated session, valid CSRF token, rate-limited Argon2id current-password verification, and exact confirmation phrase (`"DELETE MY ACCOUNT"`), calls `POST /internal/users/:userId/revoke` with `{ purgeStorage: true }` (failing closed with `502 relay_purge_failed` if the relay cannot confirm storage purge), atomically deletes every user-owned row across `oauth_tokens`, `oauth_auth_codes`, `approval_requests`, `command_history`, `user_settings`, `oauth_clients`, `workstations`, `admin_sessions`, and `admin_users` in a transaction, closes all active SSE streams for the user, and clears the `acw_session` cookie immediately.
+- Added dedicated Account management view (`packages/admin-web/src/Account.tsx`, route `/app/account`, and `Account` navigation entry in `packages/admin-web/src/App.tsx`) with profile summary, inline password change (`changePassword` -> `POST /api/auth/password`), and Danger Zone permanent account deletion with a final confirmation modal (current password, typed `DELETE MY ACCOUNT` phrase, and permanent-erasure acknowledgement) that immediately signs the user out upon completion.
+- Expanded unit, router, CSRF, and UI contract tests in `tests/admin-server-helpers.test.ts`, `tests/admin-server-routes.test.ts`, `tests/admin-web-router.test.ts`, and `tests/admin-web-ui-contracts.test.ts`.
+
+### Changed
+
+- Replaced the header key-icon password modal (`PasswordModal`) in `packages/admin-web/src/App.tsx` with direct navigation to the dedicated `/app/account` screen from the sidebar rail, header account controls, and mobile navigation drawer.
+
 ## [1.0.0] - 2026-12-09
 
 Initial public open-source release of AI Chat Workstation under the MIT License.

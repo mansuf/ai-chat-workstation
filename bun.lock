@@ -11,7 +11,7 @@
     },
     "packages/admin-server": {
       "name": "@mansuf/ai-chat-workstation-admin",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "bin": {
         "acw-admin": "./dist/cli.js",
         "ai-chat-workstation-admin": "./dist/cli.js",
@@ -24,7 +24,7 @@
     },
     "packages/admin-web": {
       "name": "@ai-chat-workstation/admin-web",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "devDependencies": {
         "@fontsource/ibm-plex-mono": "^5.3.0",
         "@fontsource/ibm-plex-sans": "^5.3.0",
@@ -42,7 +42,7 @@
     },
     "packages/mcp-relay": {
       "name": "@mansuf/ai-chat-workstation-relay",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "bin": {
         "acw-relay": "./dist/cli.js",
         "ai-chat-workstation-relay": "./dist/cli.js",
@@ -56,14 +56,14 @@
     },
     "packages/shared": {
       "name": "@ai-chat-workstation/shared",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "dependencies": {
         "mysql2": "^3.26.0",
       },
     },
     "pc-agent": {
       "name": "@mansuf/ai-chat-workstation-agent",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "bin": {
         "acw-agent": "./dist/pc-agent.js",
         "ai-chat-workstation-agent": "./dist/pc-agent.js",

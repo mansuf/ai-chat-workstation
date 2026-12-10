@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type {
   AiReviewTestResult,
+  DeleteAccountResult,
   GlobalMcpDeleteResult,
   GlobalMcpWriteResult,
   GlobalMcpsListResponse,
@@ -112,6 +113,20 @@ export function register(payload: {
   password: string;
 }): Promise<LoginResponse> {
   return api.post<LoginResponse>("/auth/register", payload);
+}
+
+export function changePassword(payload: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<{ ok: boolean }> {
+  return api.post<{ ok: boolean }>("/auth/password", payload);
+}
+
+export function deleteAccount(payload: {
+  currentPassword: string;
+  confirmPhrase: string;
+}): Promise<DeleteAccountResult> {
+  return api.post<DeleteAccountResult>("/auth/account/delete", payload);
 }
 
 export function listGlobalSkills(): Promise<GlobalSkillsListResponse> {

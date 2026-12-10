@@ -9,7 +9,6 @@ import {
   History as HistoryIcon,
   Home,
   KeyRound,
-  KeySquare,
   LogOut,
   Menu,
   Monitor,
@@ -21,6 +20,7 @@ import {
   SlidersHorizontal,
   Sun,
   Terminal,
+  UserCog,
   Wifi,
   WifiOff,
   X,
@@ -40,7 +40,6 @@ import {
   useEventStream,
 } from "./api.ts";
 import {
-  MIN_PASSWORD_LENGTH,
   applyWorkstationStatus,
   hiddenApprovals,
   normalizeAuthSession,
@@ -71,13 +70,10 @@ import {
   Badge,
   Button,
   FOCUS,
-  Field,
   IconButton,
-  Modal,
   Spinner,
   ToastProvider,
   cx,
-  inputCls,
   modalStack,
   useToast,
 } from "./ui.tsx";
@@ -91,6 +87,7 @@ const GlobalMcps = lazy(() => import("./GlobalMcps.tsx").then((mod) => ({ defaul
 const OAuthClients = lazy(() => import("./OAuthClients.tsx").then((mod) => ({ default: mod.OAuthClients })));
 const HistoryScreen = lazy(() => import("./History.tsx").then((mod) => ({ default: mod.HistoryScreen })));
 const SettingsScreen = lazy(() => import("./Settings.tsx").then((mod) => ({ default: mod.SettingsScreen })));
+const AccountScreen = lazy(() => import("./Account.tsx").then((mod) => ({ default: mod.AccountScreen })));
 
 type NavKind = ConsoleNavKind;
 
@@ -129,7 +126,10 @@ const NAV_GROUPS: readonly NavGroup[] = [
   },
   {
     label: "Configuration",
-    items: [{ kind: "settings", label: "Settings", icon: SlidersHorizontal }],
+    items: [
+      { kind: "settings", label: "Settings", icon: SlidersHorizontal },
+      { kind: "account", label: "Account", icon: UserCog },
+    ],
   },
 ];
 
@@ -169,7 +169,6 @@ function Console() {
     }
   });
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [passwordOpen, setPasswordOpen] = useState(false);
 
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
 
@@ -207,7 +206,6 @@ function Console() {
     setWorkstations(null);
     setWorkstationsError(null);
     setDrawerOpen(false);
-    setPasswordOpen(false);
     setBootstrap((current) => (current ? { ...current, authenticated: false, user: undefined, csrfToken: undefined } : current));
   }, []);
 
@@ -328,6 +326,12 @@ function Console() {
     clearSessionState();
     navigateRoute("/");
     toast("info", "Signed out.");
+  }, [clearSessionState, navigateRoute, toast]);
+
+  const handleAccountDeleted = useCallback(() => {
+    clearSessionState();
+    navigateRoute("/", { replace: true });
+    toast("info", "Your account and all associated data have been permanently deleted.");
   }, [clearSessionState, navigateRoute, toast]);
 
   const decideApproval = useCallback(
@@ -707,11 +711,18 @@ function Console() {
               )}
             </IconButton>
 
-            {/* Account chip + Password + Sign out on tablet/desktop (>= 640px; mobile accesses in drawer footer) */}
+            {/* Account chip + Account settings + Sign out on tablet/desktop (>= 640px; mobile accesses in drawer footer) */}
             <div className="hidden items-center gap-1.5 border-l border-border pl-2 sm:flex">
-              <div
-                className="min-w-0 max-w-44 text-right"
-                title={session.email ? `${session.username} (${session.email})` : session.username}
+              <button
+                type="button"
+                onClick={() => navigate("account")}
+                aria-label="Manage account"
+                title={session.email ? `Manage account: ${session.username} (${session.email})` : `Manage account: ${session.username}`}
+                className={cx(
+                  "min-w-0 max-w-44 rounded-md px-2 py-1 text-right transition-colors duration-150 hover:bg-surface-subtle",
+                  activeNav === "account" && "bg-accent-subtle",
+                  FOCUS,
+                )}
               >
                 <span className="block truncate text-xs font-medium leading-tight text-text">
                   {session.username}
@@ -721,9 +732,13 @@ function Console() {
                     {session.email}
                   </span>
                 ) : null}
-              </div>
-              <IconButton label="Change password" onClick={() => setPasswordOpen(true)}>
-                <KeySquare size={15} aria-hidden="true" />
+              </button>
+              <IconButton
+                label="Manage account"
+                onClick={() => navigate("account")}
+                className={activeNav === "account" ? "bg-accent-subtle text-accent" : undefined}
+              >
+                <UserCog size={15} aria-hidden="true" />
               </IconButton>
               <IconButton label="Sign out" onClick={() => void signOut()}>
                 <LogOut size={15} aria-hidden="true" />
@@ -828,6 +843,13 @@ function Console() {
                 {route.kind === "oauth" ? <OAuthClients /> : null}
                 {route.kind === "history" ? <HistoryScreen workstations={workstations ?? []} /> : null}
                 {route.kind === "settings" ? <SettingsScreen /> : null}
+                {route.kind === "account" ? (
+                  <AccountScreen
+                    session={session}
+                    onSignOut={signOut}
+                    onAccountDeleted={handleAccountDeleted}
+                  />
+                ) : null}
               </Suspense>
             </ConsoleErrorBoundary>
           </div>
@@ -848,10 +870,7 @@ function Console() {
         }}
         session={session}
         connected={connected}
-        onOpenPassword={() => {
-          setDrawerOpen(false);
-          setPasswordOpen(true);
-        }}
+        onOpenAccount={() => navigate("account")}
         onSignOut={() => {
           setDrawerOpen(false);
           void signOut();
@@ -873,7 +892,7 @@ function Console() {
         <DeferredApprovalsBanner count={deferredApprovals.length} onReopen={reopenDeferred} />
       ) : null}
 
-      <PasswordModal open={passwordOpen} onClose={() => setPasswordOpen(false)} />
+
     </div>
   );
 }
@@ -1012,7 +1031,7 @@ function MobileNavDrawer({
   onNavigateOverview,
   session,
   connected,
-  onOpenPassword,
+  onOpenAccount,
   onSignOut,
 }: {
   open: boolean;
@@ -1024,7 +1043,7 @@ function MobileNavDrawer({
   onNavigateOverview: () => void;
   session: ConsoleSession;
   connected: boolean;
-  onOpenPassword: () => void;
+  onOpenAccount: () => void;
   onSignOut: () => void;
 }): ReactNode {
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -1173,9 +1192,9 @@ function MobileNavDrawer({
             <Badge tone={connected ? "ok" : "warn"}>{connected ? "Live" : "Polling 10s"}</Badge>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <Button size="sm" variant="secondary" onClick={onOpenPassword}>
-              <KeySquare size={13} aria-hidden="true" />
-              Password
+            <Button size="sm" variant="secondary" onClick={onOpenAccount}>
+              <UserCog size={13} aria-hidden="true" />
+              Account
             </Button>
             <Button size="sm" variant="ghost" onClick={onSignOut}>
               <LogOut size={13} aria-hidden="true" />
@@ -1208,102 +1227,3 @@ function DeferredApprovalsBanner({ count, onReopen }: { count: number; onReopen:
   );
 }
 
-function PasswordModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const toast = useToast();
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    setCurrentPassword("");
-    setNewPassword("");
-    setConfirm("");
-    setError(null);
-  }, [open]);
-
-  const tooShort = newPassword !== "" && newPassword.length < MIN_PASSWORD_LENGTH;
-
-  const submit = async () => {
-    if (tooShort) return;
-    if (newPassword !== confirm) {
-      setError("New passwords do not match.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await api.post("/auth/password", { currentPassword, newPassword });
-      toast("success", "Password updated.");
-      onClose();
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title="Change password"
-      width="sm"
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            onClick={() => void submit()}
-            disabled={busy || !currentPassword || newPassword.length < MIN_PASSWORD_LENGTH}
-          >
-            {busy ? "Saving..." : "Update password"}
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-3">
-        <Field label="Current password" htmlFor="pw-current">
-          <input
-            id="pw-current"
-            type="password"
-            autoComplete="current-password"
-            value={currentPassword}
-            onChange={(event) => setCurrentPassword(event.target.value)}
-            className={inputCls}
-          />
-        </Field>
-        <Field
-          label="New password"
-          htmlFor="pw-new"
-          hint={`At least ${MIN_PASSWORD_LENGTH} characters.`}
-          error={tooShort ? `Use at least ${MIN_PASSWORD_LENGTH} characters.` : null}
-        >
-          <input
-            id="pw-new"
-            type="password"
-            autoComplete="new-password"
-            minLength={MIN_PASSWORD_LENGTH}
-            value={newPassword}
-            onChange={(event) => setNewPassword(event.target.value)}
-            className={inputCls}
-          />
-        </Field>
-        <Field label="Confirm new password" htmlFor="pw-confirm" error={error}>
-          <input
-            id="pw-confirm"
-            type="password"
-            autoComplete="new-password"
-            value={confirm}
-            onChange={(event) => setConfirm(event.target.value)}
-            className={inputCls}
-          />
-        </Field>
-      </div>
-    </Modal>
-  );
-}

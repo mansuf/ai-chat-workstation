@@ -637,6 +637,7 @@ Every data-driven screen renders loading, empty, and error states with clear cau
 | OAuth Clients | `"Loading OAuth clients..."` | `"No OAuth clients registered yet."` plus `"Create a client to connect Gemini Web or another MCP client."` and `New OAuth client` CTA | `ErrorBox` and `Retry` button |
 | History | `"Loading command history..."` | Unfiltered: `"No executions or mutations recorded yet."` Filtered: `"No history entries match the active filters."` plus `Reset filters` button | `ErrorBox` and `Retry` button |
 | Settings | `"Loading settings..."` | N/A (always loads personal connection, execution limits, storage limits, policy, and server-default status) | `ErrorBox` and `Retry` button |
+| Account | Static session profile plus inline password form and Danger Zone | N/A (renders signed-in account summary, password change form, and permanent account deletion modal) | Inline `role="alert"` banner for validation, auth, or relay purge errors |
 
 ### 7.4 Copywriting and comment hygiene (`R-02`, `R-15`, `R-16`, `R-17`, `R-36`, `R-38`, `antislop-code`)
 
