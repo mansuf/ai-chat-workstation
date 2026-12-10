@@ -279,7 +279,7 @@ describe(".env.example and repository hygiene contracts", () => {
     }
   });
 
-  it("all workspace package.json manifests stay synchronized at 1.1.0 with MIT license", () => {
+  it("all workspace package.json manifests stay synchronized at 1.1.1 with MIT license", () => {
     const manifests = [
       "package.json",
       "packages/shared/package.json",
@@ -290,7 +290,7 @@ describe(".env.example and repository hygiene contracts", () => {
     ];
     for (const manifestPath of manifests) {
       const parsed = JSON.parse(readRepoFile(manifestPath)) as { version?: string; license?: string };
-      expect(parsed.version).toBe("1.1.0");
+      expect(parsed.version).toBe("1.1.1");
       expect(parsed.license).toBe("MIT");
     }
     expect(existsSync(path.join(REPO_ROOT, "LICENSE"))).toBe(true);

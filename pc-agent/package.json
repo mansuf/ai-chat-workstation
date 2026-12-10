@@ -1,6 +1,6 @@
 {
   "name": "@mansuf/ai-chat-workstation-agent",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Manual-only foreground PC agent for AI Chat Workstation with QuickJS WASM sandbox and local/global MCP execution.",
   "license": "MIT",
   "author": "Rahman Yusuf <me@mansuf.link>",

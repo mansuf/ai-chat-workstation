@@ -1,6 +1,6 @@
 {
   "name": "@mansuf/ai-chat-workstation-relay",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Public OAuth 2.1 + MCP Streamable HTTP relay server for AI Chat Workstation.",
   "license": "MIT",
   "author": "Rahman Yusuf <me@mansuf.link>",

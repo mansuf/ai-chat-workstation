@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
-import type { FormEvent, MouseEvent, ReactNode } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { AlertTriangle, Eye, EyeOff, KeySquare, LogOut, ShieldAlert, Trash2, User } from "lucide-react";
 import { ApiError, changePassword, deleteAccount, errorMessage } from "./api.ts";
 import { DELETE_ACCOUNT_PHRASE, MAX_PASSWORD_BYTES, MIN_PASSWORD_LENGTH } from "./helpers.ts";
-import { isModifiedClick } from "./router.ts";
 import type { ConsoleSession } from "./types.ts";
 import {
   Badge,
@@ -27,12 +26,10 @@ export function AccountScreen({
   session,
   onSignOut,
   onAccountDeleted,
-  onOpenPrivacy,
 }: {
   session: ConsoleSession;
   onSignOut: () => Promise<void>;
   onAccountDeleted: () => void;
-  onOpenPrivacy?: () => void;
 }): ReactNode {
   const toast = useToast();
 
@@ -100,7 +97,7 @@ export function AccountScreen({
       setShowConfirm(false);
       toast("success", "Password updated. Other active sessions were signed out.");
     } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 403) {
+      if (caught instanceof ApiError && caught.code === "invalid_password") {
         setPwError("Current password is incorrect.");
       } else {
         setPwError(errorMessage(caught));
@@ -129,7 +126,7 @@ export function AccountScreen({
       setDeleteOpen(false);
       onAccountDeleted();
     } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 403) {
+      if (caught instanceof ApiError && caught.code === "invalid_password") {
         setDeleteError("Current password is incorrect.");
       } else {
         setDeleteError(errorMessage(caught));
@@ -175,24 +172,6 @@ export function AccountScreen({
           </Button>
         </div>
 
-        {onOpenPrivacy ? (
-          <div className="mt-4 border-t border-border pt-3 text-xs leading-relaxed text-text-secondary">
-            All stored execution history, skills, MCP bundles, and workstation settings belong strictly
-            to this account. Review the{" "}
-            <a
-              href="/privacy"
-              onClick={(event: MouseEvent<HTMLAnchorElement>) => {
-                if (isModifiedClick(event)) return;
-                event.preventDefault();
-                onOpenPrivacy();
-              }}
-              className={cx("rounded font-medium text-accent hover:underline", FOCUS)}
-            >
-              Privacy Policy
-            </a>{" "}
-            for details on data storage and removal.
-          </div>
-        ) : null}
       </section>
 
       {/* Change password */}
@@ -231,7 +210,10 @@ export function AccountScreen({
                 autoComplete="current-password"
                 required
                 value={currentPassword}
-                onChange={(event) => setCurrentPassword(event.target.value)}
+                onChange={(event) => {
+                  setCurrentPassword(event.target.value);
+                  if (pwError) setPwError(null);
+                }}
                 className={cx(inputCls, "pr-12")}
               />
               <button
@@ -239,7 +221,7 @@ export function AccountScreen({
                 onClick={() => setShowCurrent((value) => !value)}
                 aria-label={showCurrent ? "Hide current password" : "Show current password"}
                 className={cx(
-                  "absolute right-1 top-1/2 inline-flex min-h-9 min-w-9 -translate-y-1/2 items-center justify-center rounded-md text-muted transition-colors duration-150 hover:bg-surface-subtle hover:text-text",
+                  "absolute right-0.5 top-1/2 inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 -translate-y-1/2 items-center justify-center rounded-md text-muted transition-colors duration-150 hover:bg-surface-subtle hover:text-text",
                   FOCUS,
                 )}
               >
@@ -262,7 +244,10 @@ export function AccountScreen({
                 required
                 minLength={MIN_PASSWORD_LENGTH}
                 value={newPassword}
-                onChange={(event) => setNewPassword(event.target.value)}
+                onChange={(event) => {
+                  setNewPassword(event.target.value);
+                  if (pwError) setPwError(null);
+                }}
                 className={cx(inputCls, "pr-12")}
               />
               <button
@@ -270,7 +255,7 @@ export function AccountScreen({
                 onClick={() => setShowNew((value) => !value)}
                 aria-label={showNew ? "Hide new password" : "Show new password"}
                 className={cx(
-                  "absolute right-1 top-1/2 inline-flex min-h-9 min-w-9 -translate-y-1/2 items-center justify-center rounded-md text-muted transition-colors duration-150 hover:bg-surface-subtle hover:text-text",
+                  "absolute right-0.5 top-1/2 inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 -translate-y-1/2 items-center justify-center rounded-md text-muted transition-colors duration-150 hover:bg-surface-subtle hover:text-text",
                   FOCUS,
                 )}
               >
@@ -287,7 +272,10 @@ export function AccountScreen({
                 autoComplete="new-password"
                 required
                 value={confirmPassword}
-                onChange={(event) => setConfirmPassword(event.target.value)}
+                onChange={(event) => {
+                  setConfirmPassword(event.target.value);
+                  if (pwError) setPwError(null);
+                }}
                 className={cx(inputCls, "pr-12")}
               />
               <button
@@ -295,7 +283,7 @@ export function AccountScreen({
                 onClick={() => setShowConfirm((value) => !value)}
                 aria-label={showConfirm ? "Hide confirm password" : "Show confirm password"}
                 className={cx(
-                  "absolute right-1 top-1/2 inline-flex min-h-9 min-w-9 -translate-y-1/2 items-center justify-center rounded-md text-muted transition-colors duration-150 hover:bg-surface-subtle hover:text-text",
+                  "absolute right-0.5 top-1/2 inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 -translate-y-1/2 items-center justify-center rounded-md text-muted transition-colors duration-150 hover:bg-surface-subtle hover:text-text",
                   FOCUS,
                 )}
               >
@@ -424,7 +412,10 @@ export function AccountScreen({
                 autoComplete="current-password"
                 required
                 value={deletePassword}
-                onChange={(event) => setDeletePassword(event.target.value)}
+                onChange={(event) => {
+                  setDeletePassword(event.target.value);
+                  if (deleteError) setDeleteError(null);
+                }}
                 className={cx(inputCls, "pr-12")}
                 placeholder="Enter your current password"
               />
@@ -433,7 +424,7 @@ export function AccountScreen({
                 onClick={() => setShowDeletePassword((value) => !value)}
                 aria-label={showDeletePassword ? "Hide password" : "Show password"}
                 className={cx(
-                  "absolute right-1 top-1/2 inline-flex min-h-9 min-w-9 -translate-y-1/2 items-center justify-center rounded-md text-muted transition-colors duration-150 hover:bg-surface-subtle hover:text-text",
+                  "absolute right-0.5 top-1/2 inline-flex min-h-11 min-w-11 sm:min-h-9 sm:min-w-9 -translate-y-1/2 items-center justify-center rounded-md text-muted transition-colors duration-150 hover:bg-surface-subtle hover:text-text",
                   FOCUS,
                 )}
               >
@@ -455,8 +446,12 @@ export function AccountScreen({
               type="text"
               autoComplete="off"
               spellCheck={false}
+              maxLength={64}
               value={confirmPhrase}
-              onChange={(event) => setConfirmPhrase(event.target.value)}
+              onChange={(event) => {
+                setConfirmPhrase(event.target.value);
+                if (deleteError) setDeleteError(null);
+              }}
               className={cx(inputCls, "font-mono")}
               placeholder={DELETE_ACCOUNT_PHRASE}
             />

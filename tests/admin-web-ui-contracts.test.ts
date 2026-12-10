@@ -450,6 +450,12 @@ describe("Dedicated Account management UI contracts (v1.1.0)", () => {
     expect(accountSrc).toContain('id="delete-account-ack"');
     expect(accountSrc).toContain("Final confirmation: delete your account?");
     expect(accountSrc).toContain("onAccountDeleted()");
+    expect(accountSrc).toContain('caught.code === "invalid_password"');
+    expect(accountSrc).not.toContain("caught.status === 403");
+    expect(accountSrc).toContain("maxLength={64}");
+    expect(accountSrc).toContain("min-h-11 min-w-11 sm:min-h-9 sm:min-w-9");
+    expect(accountSrc).not.toContain("/privacy");
+    expect(accountSrc).not.toContain("onOpenPrivacy");
     expect(accountSrc).not.toContain("\u2014");
     expect(accountSrc).not.toContain("\u2013");
 

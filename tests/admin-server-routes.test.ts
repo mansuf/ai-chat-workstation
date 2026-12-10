@@ -60,6 +60,7 @@ import {
   updateClient as updateOauthClient,
 } from "../packages/admin-server/src/routes/oauth-clients.ts";
 import {
+  changePassword,
   createConcurrencyLimiter,
   DELETE_ACCOUNT_PHRASE,
   deleteAccount,
@@ -73,6 +74,7 @@ import {
   MAX_PASSWORD_BYTES,
   MAX_QUEUED_ARGON2,
   MAX_TRACKED_FAILURES,
+  MAX_USER_PASSWORD_FAILURES,
   passwordSchema,
   publicBootstrap,
   recordFailureIn,
@@ -183,10 +185,13 @@ const db = {
   /** affectedRows a revoke reports: the counters in the response are the database's answer, not a constant. */
   revokedTokens: 2,
   usedAuthCodes: 1,
+  freezeAffectedRows: 1,
+  reads: [] as DbWrite[],
   writes: [] as DbWrite[],
 };
 
-function selectRows(sql: string): unknown[] {
+function selectRows(sql: string, params: unknown[] = []): unknown[] {
+  db.reads.push({ sql, params });
   if (/FROM workstations/.test(sql)) return db.workstations;
   if (/FROM oauth_clients/.test(sql)) return db.clients;
   if (/FROM system_settings/.test(sql)) return db.settings;
@@ -239,6 +244,7 @@ function recordWrite(sql: string, params: unknown[] = []): { affectedRows: numbe
       },
     ];
   }
+  if (sql.includes("UPDATE admin_users SET is_active = 0")) return { affectedRows: db.freezeAffectedRows };
   if (sql.includes("oauth_tokens")) return { affectedRows: db.revokedTokens };
   if (sql.includes("oauth_auth_codes")) return { affectedRows: db.usedAuthCodes };
   return { affectedRows: 1 };
@@ -293,6 +299,8 @@ beforeEach(() => {
   db.sessions = [];
   db.revokedTokens = 2;
   db.usedAuthCodes = 1;
+  db.freezeAffectedRows = 1;
+  db.reads = [];
   db.writes = [];
   relay.active = true;
   relay.calls = [];
@@ -2686,7 +2694,7 @@ describe("public bootstrap, TRUSTED_PROXIES, custom endpointPath, and storageLim
  * ---------------------------------------------------------------------------------------------- */
 
 describe("POST /api/auth/account/delete", () => {
-  test("deleteAccountSchema requires currentPassword and exact confirmation phrase", () => {
+  test("deleteAccountSchema requires currentPassword, bounded confirmPhrase (<= 64 chars), and exact phrase", () => {
     expect(
       deleteAccountSchema.safeParse({
         currentPassword: "correct-horse-battery-staple",
@@ -2705,9 +2713,42 @@ describe("POST /api/auth/account/delete", () => {
         confirmPhrase: "delete my account",
       }).success,
     ).toBe(false);
+    expect(
+      deleteAccountSchema.safeParse({
+        currentPassword: "correct-horse-battery-staple",
+        confirmPhrase: " ".repeat(100) + DELETE_ACCOUNT_PHRASE,
+      }).success,
+    ).toBe(false);
   });
 
-  test("rejects wrong password with 403 without touching relay or deleting rows", async () => {
+  test("refuses cross-site Sec-Fetch-Site requests on changePassword and deleteAccount (AUD-V33-M01)", async () => {
+    for (const [fn, path, body] of [
+      [
+        changePassword,
+        "/api/auth/password",
+        { currentPassword: "old-password-12345", newPassword: "new-password-12345" },
+      ],
+      [
+        deleteAccount,
+        "/api/auth/account/delete",
+        { currentPassword: "old-password-12345", confirmPhrase: DELETE_ACCOUNT_PHRASE },
+      ],
+    ] as const) {
+      let caught: unknown = null;
+      try {
+        await fn(fakeCtx(path, {}, body, "POST", { "sec-fetch-site": "cross-site" }, "10.10.0.99"));
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(ApiError);
+      expect((caught as ApiError).status).toBe(403);
+      expect((caught as ApiError).code).toBe("forbidden");
+    }
+    expect(db.reads).toHaveLength(0);
+    expect(relay.calls).toHaveLength(0);
+  });
+
+  test("rejects wrong password with 403 without touching relay or mutating rows", async () => {
     const hash = await hashPassword("correct-password-12345");
     db.users = [{ id: TEST_USER_ID, password_hash: hash }];
 
@@ -2734,7 +2775,34 @@ describe("POST /api/auth/account/delete", () => {
     expect(db.writes).toHaveLength(0);
   });
 
-  test("fails closed with 502 if relay purge fails or reports purgedStorage=false without deleting database rows", async () => {
+  test("returns 409 account_deletion_in_progress when atomic freeze sees affectedRows !== 1 (AUD-V33-H01)", async () => {
+    const hash = await hashPassword("correct-password-12345");
+    db.users = [{ id: TEST_USER_ID, password_hash: hash }];
+    db.freezeAffectedRows = 0;
+
+    let caught: unknown = null;
+    try {
+      await deleteAccount(
+        fakeCtx(
+          "/api/auth/account/delete",
+          {},
+          { currentPassword: "correct-password-12345", confirmPhrase: DELETE_ACCOUNT_PHRASE },
+          "POST",
+          {},
+          "10.10.0.8",
+        ),
+      );
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(ApiError);
+    expect((caught as ApiError).status).toBe(409);
+    expect((caught as ApiError).code).toBe("account_deletion_in_progress");
+    expect(relay.calls).toHaveLength(0);
+  });
+
+  test("freezes before relay purge, restores is_active=1 and returns sanitized 502 on relay failure (AUD-V33-H01, AUD-V33-L02)", async () => {
     const hash = await hashPassword("correct-password-12345");
     db.users = [{ id: TEST_USER_ID, password_hash: hash }];
 
@@ -2758,10 +2826,20 @@ describe("POST /api/auth/account/delete", () => {
     expect(unreachableErr).toBeInstanceOf(ApiError);
     expect((unreachableErr as ApiError).status).toBe(502);
     expect((unreachableErr as ApiError).code).toBe("relay_purge_failed");
-    expect(db.writes).toHaveLength(0);
+    // Must not leak raw ECONNREFUSED or internal loopback details (AUD-V33-L02)
+    expect((unreachableErr as ApiError).message).not.toContain("ECONNREFUSED");
+    expect(db.writes.map((w) => w.sql)).toEqual([
+      "UPDATE admin_users SET is_active = 0, updated_at = ? WHERE id = ? AND is_active = 1",
+      "UPDATE admin_users SET is_active = 1, updated_at = ? WHERE id = ?",
+    ]);
+    expect(trace.indexOf("db UPDATE admin_users SET is_active = 0, updated_at = ? WHERE id = ? AND is_active = 1")).toBeLessThan(
+      trace.indexOf(`relay POST ${RELAY_INTERNAL_PATHS.userRevoke(TEST_USER_ID)}`),
+    );
 
     // 2. Relay returns purgedStorage: false
+    db.writes = [];
     relay.calls = [];
+    trace.length = 0;
     relay.answer = () => ({
       closedSessions: 1,
       disconnectedWorkstations: 1,
@@ -2786,10 +2864,13 @@ describe("POST /api/auth/account/delete", () => {
     expect(partialErr).toBeInstanceOf(ApiError);
     expect((partialErr as ApiError).status).toBe(502);
     expect((partialErr as ApiError).code).toBe("relay_purge_failed");
-    expect(db.writes).toHaveLength(0);
+    expect(db.writes.map((w) => w.sql)).toEqual([
+      "UPDATE admin_users SET is_active = 0, updated_at = ? WHERE id = ? AND is_active = 1",
+      "UPDATE admin_users SET is_active = 1, updated_at = ? WHERE id = ?",
+    ]);
   });
 
-  test("purges relay storage, deletes all user tables + admin_users in transaction, closes SSE streams, and clears session cookie", async () => {
+  test("freezes user, purges relay storage, deletes all tables (incl. client_credentials tokens), closes SSE streams, and clears session cookie", async () => {
     const hash = await hashPassword("correct-password-12345");
     db.users = [{ id: TEST_USER_ID, password_hash: hash }];
     relay.answer = () => ({
@@ -2832,16 +2913,30 @@ describe("POST /api/auth/account/delete", () => {
       expect(payload.deleted).toBe(true);
       expect(payload.revocation.purgedStorage).toBe(true);
 
-      // Relay revoke called with purgeStorage: true before DB deletes
+      // Order: atomic freeze -> relay revoke+purge -> transactional deletes
+      const freezeIdx = trace.indexOf("db UPDATE admin_users SET is_active = 0, updated_at = ? WHERE id = ? AND is_active = 1");
+      const relayIdx = trace.indexOf(`relay POST ${RELAY_INTERNAL_PATHS.userRevoke(TEST_USER_ID)}`);
+      const deleteUserIdx = trace.indexOf("db DELETE FROM admin_users WHERE id = ?");
+      expect(freezeIdx).toBeGreaterThanOrEqual(0);
+      expect(relayIdx).toBeGreaterThan(freezeIdx);
+      expect(deleteUserIdx).toBeGreaterThan(relayIdx);
+
+      // Relay revoke called with purgeStorage: true
       expect(relay.calls).toHaveLength(1);
       expect(relay.calls[0]?.method).toBe("POST");
       expect(relay.calls[0]?.path).toBe(RELAY_INTERNAL_PATHS.userRevoke(TEST_USER_ID));
       expect(relay.calls[0]?.body).toEqual({ purgeStorage: true });
 
-      const deleteSqls = db.writes.map((w) => w.sql);
+      const writesSql = db.writes.map((w) => w.sql);
+      // Explicit client_credentials + user-owned token/code deletes (AUD-V33-M02)
+      expect(
+        writesSql.some((s) => s.includes("DELETE t FROM oauth_tokens t") && s.includes("c.owner_user_id = ?")),
+      ).toBe(true);
+      expect(
+        writesSql.some((s) => s.includes("DELETE a FROM oauth_auth_codes a") && s.includes("c.owner_user_id = ?")),
+      ).toBe(true);
+
       for (const expectedTable of [
-        "DELETE FROM oauth_tokens WHERE user_id = ?",
-        "DELETE FROM oauth_auth_codes WHERE user_id = ?",
         "DELETE FROM approval_requests WHERE owner_user_id = ?",
         "DELETE FROM command_history WHERE owner_user_id = ?",
         "DELETE FROM user_settings WHERE user_id = ?",
@@ -2850,12 +2945,12 @@ describe("POST /api/auth/account/delete", () => {
         "DELETE FROM admin_sessions WHERE user_id = ?",
         "DELETE FROM admin_users WHERE id = ?",
       ]) {
-        expect(deleteSqls).toContain(expectedTable);
+        expect(writesSql).toContain(expectedTable);
       }
 
-      // Verify every delete bound TEST_USER_ID
+      // Verify every write bound TEST_USER_ID
       for (const write of db.writes) {
-        expect(write.params).toEqual([TEST_USER_ID]);
+        expect(write.params).toContain(TEST_USER_ID);
       }
 
       // SSE stream for deleted user is closed immediately
@@ -2865,5 +2960,46 @@ describe("POST /api/auth/account/delete", () => {
       userAbort.abort();
       await reader.cancel().catch(() => undefined);
     }
+  });
+
+  test("enforces per-user failure cap across rotating IPs on deleteAccount (AUD-V33-L01)", async () => {
+    const hash = await hashPassword("correct-password-12345");
+    const rateUserId = "99999999-9999-4999-8999-999999999999";
+    const rateSession = { ...ADMIN_SESSION, userId: rateUserId };
+    db.users = [{ id: rateUserId, password_hash: hash }];
+
+    for (let i = 0; i < MAX_USER_PASSWORD_FAILURES; i += 1) {
+      let err: unknown = null;
+      try {
+        await deleteAccount(
+          fakeCtx(
+            "/api/auth/account/delete",
+            {},
+            { currentPassword: "wrong-password-12345", confirmPhrase: DELETE_ACCOUNT_PHRASE },
+            "POST",
+            {},
+            `10.99.0.${i + 1}`,
+            rateSession,
+          ),
+        );
+      } catch (caught) {
+        err = caught;
+      }
+      expect(err).toBeInstanceOf(ApiError);
+      expect((err as ApiError).status).toBe(403);
+    }
+
+    const limitedRes = await deleteAccount(
+      fakeCtx(
+        "/api/auth/account/delete",
+        {},
+        { currentPassword: "correct-password-12345", confirmPhrase: DELETE_ACCOUNT_PHRASE },
+        "POST",
+        {},
+        "10.99.1.1",
+        rateSession,
+      ),
+    );
+    expect(limitedRes.status).toBe(429);
   });
 });

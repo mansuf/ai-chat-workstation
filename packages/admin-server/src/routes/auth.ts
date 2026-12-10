@@ -40,6 +40,8 @@ const DUMMY_PASSWORD_HASH =
   "$argon2id$v=19$m=65536,t=2,p=1$+GdaIbrPPba3rJoj5oyO5OGvJjQsJGuf3/VjFJk3E/8$3Clxi34/5T/rxXqi7h4eayNX2gcMM16NZfu93P8fPhE";
 
 const MAX_FAILURES = 5;
+/** Per-user password-verification failure ceiling across all IPs (AUD-V33-L01). */
+export const MAX_USER_PASSWORD_FAILURES = 10;
 /** Per-IP login failure ceiling across all usernames to stop username spraying (AUD-V15-M01). */
 export const MAX_IP_FAILURES = 20;
 export const FAILURE_WINDOW_MS = 5 * 60_000;
@@ -81,7 +83,9 @@ const failures = new Map<string, FailureEntry>();
 const ipFailures = new Map<string, FailureEntry>();
 const registerIpAttempts = new Map<string, FailureEntry>();
 const passwordChangeFailures = new Map<string, FailureEntry>();
+const passwordChangeUserFailures = new Map<string, FailureEntry>();
 const deleteAccountFailures = new Map<string, FailureEntry>();
+const deleteAccountUserFailures = new Map<string, FailureEntry>();
 
 /** Exact confirmation phrase required to permanently delete a user account and all associated data. */
 export const DELETE_ACCOUNT_PHRASE = "DELETE MY ACCOUNT";
@@ -141,6 +145,7 @@ export const deleteAccountSchema = z.object({
     .refine(passwordByteLimit, { message: `must be at most ${MAX_PASSWORD_BYTES} bytes` }),
   confirmPhrase: z
     .string()
+    .max(64, "confirmPhrase is too long")
     .trim()
     .refine((value) => value === DELETE_ACCOUNT_PHRASE, {
       message: `confirmPhrase must be "${DELETE_ACCOUNT_PHRASE}"`,
@@ -517,6 +522,11 @@ export async function me(ctx: Ctx): Promise<Response> {
 
 export async function changePassword(ctx: Ctx): Promise<Response> {
   const session = authed(ctx);
+  const fetchSite = ctx.req.headers.get("sec-fetch-site")?.trim().toLowerCase();
+  if (fetchSite === "cross-site") {
+    throw new ApiError(403, "forbidden", "cross-site password change requests are not allowed");
+  }
+
   const body = await parseBody(ctx, passwordSchema);
   if (
     Buffer.byteLength(body.currentPassword, "utf8") > MAX_PASSWORD_BYTES ||
@@ -527,10 +537,15 @@ export async function changePassword(ctx: Ctx): Promise<Response> {
 
   const now = Date.now();
   const key = `${session.userId}|${ctx.ip}`;
-  if (isRateLimitedIn(passwordChangeFailures, key, now, MAX_FAILURES)) {
+  const userKey = session.userId;
+  if (
+    isRateLimitedIn(passwordChangeFailures, key, now, MAX_FAILURES) ||
+    isRateLimitedIn(passwordChangeUserFailures, userKey, now, MAX_USER_PASSWORD_FAILURES)
+  ) {
     return rateLimitedResponse("too many failed password change attempts, retry in 5 minutes");
   }
   recordFailureIn(passwordChangeFailures, key, now, MAX_TRACKED_FAILURES, MAX_FAILURES);
+  recordFailureIn(passwordChangeUserFailures, userKey, now, MAX_TRACKED_FAILURES, MAX_USER_PASSWORD_FAILURES);
 
   let user: { password_hash: string } | null;
   let valid: boolean;
@@ -541,12 +556,14 @@ export async function changePassword(ctx: Ctx): Promise<Response> {
     );
     if (!user) {
       refundFailureIn(passwordChangeFailures, key);
+      refundFailureIn(passwordChangeUserFailures, userKey);
       throw new ApiError(401, "unauthenticated", "user no longer exists");
     }
     valid = await verifyPassword(body.currentPassword, user.password_hash);
   } catch (err) {
     if (err instanceof ApiError) throw err;
     refundFailureIn(passwordChangeFailures, key);
+    refundFailureIn(passwordChangeUserFailures, userKey);
     if (err instanceof SemaphoreBusyError) return busyAuthResponse();
     throw err;
   }
@@ -556,6 +573,7 @@ export async function changePassword(ctx: Ctx): Promise<Response> {
   }
 
   passwordChangeFailures.delete(key);
+  passwordChangeUserFailures.delete(userKey);
 
   let newHash: string;
   try {
@@ -578,16 +596,26 @@ export async function changePassword(ctx: Ctx): Promise<Response> {
 
 /**
  * Permanently deletes the authenticated user's account and every piece of data belonging to them:
- *  1. Verifies the current password (Argon2id + rate limit) and explicit confirmation phrase.
- *  2. Revokes live MCP sessions, disconnects paired PC agents, expires pending approvals, invalidates
- *     relay settings cache, and purges per-user global skills and global MCP directories on the relay
- *     (fail closed if the relay cannot confirm complete storage cleanup).
- *  3. Atomically removes every database row associated with the user across all tables and deletes
- *     the user row from `admin_users`.
- *  4. Closes all active SSE streams for the user and clears the session cookie immediately.
+ *  1. Refuses cross-site requests and verifies current password (Argon2id + per-IP and per-user
+ *     rate limits) plus the exact confirmation phrase.
+ *  2. Atomically freezes the account (`is_active = 0 WHERE is_active = 1`) so no concurrent
+ *     deletion, console tab, MCP bearer token, OAuth flow, or reconnecting PC agent can write new
+ *     data while relay storage is being purged (AUD-V33-H01).
+ *  3. Calls relay `POST /internal/users/:userId/revoke` with `{ purgeStorage: true }` to close live
+ *     MCP sessions, disconnect PC agents, expire and wake pending approvals, invalidate cache, and
+ *     wipe per-user global skills and global MCP directories. If the relay fails or cannot confirm
+ *     full storage purge, restores `is_active = 1` and fails closed with `502 relay_purge_failed`.
+ *  4. Atomically removes every database row associated with the user (including `client_credentials`
+ *     OAuth tokens and auth codes linked via `oauth_clients.owner_user_id`) and deletes `admin_users`.
+ *  5. Closes all active SSE streams for the user and clears the `acw_session` cookie immediately.
  */
 export async function deleteAccount(ctx: Ctx): Promise<Response> {
   const session = authed(ctx);
+  const fetchSite = ctx.req.headers.get("sec-fetch-site")?.trim().toLowerCase();
+  if (fetchSite === "cross-site") {
+    throw new ApiError(403, "forbidden", "cross-site account deletion requests are not allowed");
+  }
+
   const body = await parseBody(ctx, deleteAccountSchema);
   if (Buffer.byteLength(body.currentPassword, "utf8") > MAX_PASSWORD_BYTES) {
     throw new ApiError(422, "validation_failed", `password must be at most ${MAX_PASSWORD_BYTES} bytes`);
@@ -595,10 +623,15 @@ export async function deleteAccount(ctx: Ctx): Promise<Response> {
 
   const now = Date.now();
   const key = `${session.userId}|${ctx.ip}`;
-  if (isRateLimitedIn(deleteAccountFailures, key, now, MAX_FAILURES)) {
+  const userKey = session.userId;
+  if (
+    isRateLimitedIn(deleteAccountFailures, key, now, MAX_FAILURES) ||
+    isRateLimitedIn(deleteAccountUserFailures, userKey, now, MAX_USER_PASSWORD_FAILURES)
+  ) {
     return rateLimitedResponse("too many failed account deletion attempts, retry in 5 minutes");
   }
   recordFailureIn(deleteAccountFailures, key, now, MAX_TRACKED_FAILURES, MAX_FAILURES);
+  recordFailureIn(deleteAccountUserFailures, userKey, now, MAX_TRACKED_FAILURES, MAX_USER_PASSWORD_FAILURES);
 
   let user: { password_hash: string } | null;
   let valid: boolean;
@@ -609,12 +642,14 @@ export async function deleteAccount(ctx: Ctx): Promise<Response> {
     );
     if (!user) {
       refundFailureIn(deleteAccountFailures, key);
+      refundFailureIn(deleteAccountUserFailures, userKey);
       throw new ApiError(401, "unauthenticated", "user no longer exists");
     }
     valid = await verifyPassword(body.currentPassword, user.password_hash);
   } catch (err) {
     if (err instanceof ApiError) throw err;
     refundFailureIn(deleteAccountFailures, key);
+    refundFailureIn(deleteAccountUserFailures, userKey);
     if (err instanceof SemaphoreBusyError) return busyAuthResponse();
     throw err;
   }
@@ -624,30 +659,74 @@ export async function deleteAccount(ctx: Ctx): Promise<Response> {
   }
 
   deleteAccountFailures.delete(key);
+  deleteAccountUserFailures.delete(userKey);
   passwordChangeFailures.delete(key);
+  passwordChangeUserFailures.delete(userKey);
+
+  // Atomic freeze gate (AUD-V33-H01): blocks concurrent deletion requests and stops any active tab,
+  // MCP token, or reconnecting agent from writing new disk/DB state during relay storage purge.
+  const freeze = await execute(
+    "UPDATE admin_users SET is_active = 0, updated_at = ? WHERE id = ? AND is_active = 1",
+    [toMysqlDate(new Date()), session.userId],
+  );
+  if (freeze.affectedRows !== 1) {
+    throw new ApiError(
+      409,
+      "account_deletion_in_progress",
+      "Account deletion is already in progress or this account is no longer active.",
+    );
+  }
+
+  const restoreActive = async (): Promise<void> => {
+    await execute("UPDATE admin_users SET is_active = 1, updated_at = ? WHERE id = ?", [
+      toMysqlDate(new Date()),
+      session.userId,
+    ]).catch((restoreErr: unknown) => {
+      console.error(
+        `[admin] failed to restore is_active after aborted account deletion ${formatErrorSummary(restoreErr, { route: "/api/auth/account/delete" })}`,
+      );
+    });
+  };
 
   let revocation: UserRevokeResult;
   try {
     revocation = await relayClient.revokeUser(session.userId, { purgeStorage: true }, relayCall);
   } catch (err) {
+    console.error(
+      `[admin] account deletion relay revoke failed ${formatErrorSummary(err, { route: "/api/auth/account/delete" })}`,
+    );
+    await restoreActive();
     throw new ApiError(
       502,
       "relay_purge_failed",
-      `Could not purge relay storage or disconnect active sessions (${err instanceof Error ? err.message : "relay unreachable"}). Account was not deleted; please retry.`,
+      "Could not reach the relay to disconnect active sessions and purge stored files. Your account was not deleted; please retry.",
     );
   }
 
   if (!revocation.purgedStorage) {
+    await restoreActive();
     throw new ApiError(
       502,
       "relay_purge_failed",
-      "Relay could not completely purge global skills and MCP files. Account was not deleted; please retry.",
+      "Relay could not completely purge global skills and MCP files. Your account was not deleted; please retry.",
     );
   }
 
   await withTransaction(async (conn) => {
-    await conn.execute("DELETE FROM oauth_tokens WHERE user_id = ?", [session.userId]);
-    await conn.execute("DELETE FROM oauth_auth_codes WHERE user_id = ?", [session.userId]);
+    // Explicitly remove both user-authorized tokens/codes AND client_credentials rows owned by the
+    // user's OAuth clients (user_id IS NULL) before removing oauth_clients (AUD-V33-M02).
+    await conn.execute(
+      `DELETE t FROM oauth_tokens t
+        LEFT JOIN oauth_clients c ON c.client_id = t.client_id
+       WHERE t.user_id = ? OR c.owner_user_id = ?`,
+      [session.userId, session.userId],
+    );
+    await conn.execute(
+      `DELETE a FROM oauth_auth_codes a
+        LEFT JOIN oauth_clients c ON c.client_id = a.client_id
+       WHERE a.user_id = ? OR c.owner_user_id = ?`,
+      [session.userId, session.userId],
+    );
     await conn.execute("DELETE FROM approval_requests WHERE owner_user_id = ?", [session.userId]);
     await conn.execute("DELETE FROM command_history WHERE owner_user_id = ?", [session.userId]);
     await conn.execute("DELETE FROM user_settings WHERE user_id = ?", [session.userId]);

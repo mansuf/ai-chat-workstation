@@ -2,6 +2,22 @@
 
 Changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-10
+
+Security and UX hardening patch for the Account management screen and permanent account deletion endpoint. Zero new schema migrations are required (reuses `001` through `044`).
+
+### Security
+
+- Added an atomic account freeze gate (`UPDATE admin_users SET is_active = 0 WHERE id = ? AND is_active = 1`) in `deleteAccount` (`packages/admin-server/src/routes/auth.ts`) before calling relay revocation and storage purge so concurrent deletion requests return `409 account_deletion_in_progress` and active sessions, MCP tokens, OAuth flows, or reconnecting PC agents cannot write new state during cleanup. Automatically restores `is_active = 1` if the relay cannot confirm complete storage purge.
+- Added `Sec-Fetch-Site: cross-site` rejection (`403 forbidden`) and per-user cross-IP password-verification failure limits (`MAX_USER_PASSWORD_FAILURES = 10` per 5 minutes) to both `changePassword` and `deleteAccount`.
+- Updated `deleteAccount` to explicitly delete `client_credentials` rows in `oauth_tokens` and `oauth_auth_codes` (`user_id IS NULL`) via `LEFT JOIN oauth_clients` on `owner_user_id` before removing `oauth_clients`.
+- Sanitized `502 relay_purge_failed` responses so internal loopback error strings are never exposed to clients while logging structured error summaries server-side, and bounded `deleteAccountSchema.confirmPhrase` to `<= 64` characters before `.trim()`.
+
+### Fixed
+
+- Refined `packages/admin-web/src/Account.tsx`: matched `caught.code === "invalid_password"` instead of broad `status === 403`, added `maxLength={64}` on `#delete-account-phrase`, cleared inline error banners on input edits, enlarged mobile password visibility toggles to `min-h-11 min-w-11`, and removed an unused optional privacy-link prop from the public build.
+- Expanded regression and UI contract tests in `tests/admin-server-routes.test.ts` and `tests/admin-web-ui-contracts.test.ts` (1,309 passing tests, 1 opt-in MySQL skip, 0 fail).
+
 ## [1.1.0] - 2026-12-10
 
 Added a dedicated **Account** management console screen (`/app/account`) with inline password rotation and permanent full-wipe account deletion (`POST /api/auth/account/delete`). Zero new schema migrations are required (reuses `001` through `044`).
