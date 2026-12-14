@@ -54,6 +54,40 @@ jobs:
         with:
           bun-version: "1.4.5"
 
+      - name: Verify workspace package versions match release tag
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          bun -e '
+            import { readFileSync } from "node:fs";
+            const expected = (process.env.RELEASE_VERSION ?? "").trim();
+            if (!expected) {
+              console.error("Missing RELEASE_VERSION from tag");
+              process.exit(1);
+            }
+            const manifests = [
+              "package.json",
+              "packages/shared/package.json",
+              "packages/mcp-relay/package.json",
+              "packages/admin-server/package.json",
+              "packages/admin-web/package.json",
+              "pc-agent/package.json",
+            ];
+            const mismatches = [];
+            for (const file of manifests) {
+              const parsed = JSON.parse(readFileSync(file, "utf8"));
+              if (parsed.version !== expected) {
+                mismatches.push(`${file} has version "${parsed.version}" (expected "${expected}")`);
+              }
+            }
+            if (mismatches.length > 0) {
+              console.error("Release tag version mismatch:\n - " + mismatches.join("\n - "));
+              process.exit(1);
+            }
+            console.log(`All ${manifests.length} workspace manifests match release version ${expected}`);
+          '
+
       - name: Install, typecheck, test, and build
         run: |
           bun install --frozen-lockfile
@@ -166,6 +200,8 @@ jobs:
           registry-url: "https://registry.npmjs.org"
 
       - name: Build and stage packages
+        env:
+          EXPECTED_VERSION: ${{ needs.verify.outputs.version }}
         run: |
           bun install --frozen-lockfile
           bun run build:all

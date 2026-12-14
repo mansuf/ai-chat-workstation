@@ -2,6 +2,20 @@
 
 Changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.1] - 2026-12-14
+
+Added a sticky unsaved-changes reminder bar with inline Save and Discard actions to Workstation Details, synchronized all workspace `package.json` manifests to `1.2.1` (fixing the `v1.2.0` npm publish conflict where manifests remained at `1.1.1`), and added tag-to-manifest version verification to the release workflow and npm staging script. Zero new schema migrations are required (reuses `001` through `048`) and `RELAY_PROTOCOL_VERSION` stays `11`.
+
+### Added
+
+- Added a sticky bottom unsaved-changes reminder bar (`packages/admin-web/src/WorkstationConfig.tsx`) that stays visible whenever Workstation Details has unsaved edits, displaying a clear status reminder (online sync, offline queued sync, or inline validation blocker), a **Discard** button, and a **Save changes** button, alongside an `Unsaved` badge in the page header, `Ctrl+S` / `Cmd+S` save shortcut, browser `beforeunload` warning, and a leave confirmation dialog when navigating back with unsaved edits.
+- Added tag-to-manifest version alignment enforcement to `.github/workflows/release.yml` (`Verify workspace package versions match release tag` in the `verify` job plus `EXPECTED_VERSION` passed to `bun run stage:npm`) and `scripts/stage-npm-packages.ts` so mismatched workspace `package.json` versions fail fast before creating releases or publishing packages.
+- Added UI and deployment contract tests in `tests/admin-web-ui-contracts.test.ts` and `tests/deploy-contracts.test.ts` (1,318 passing tests across 29 files, 1 opt-in MySQL skip, 0 fail).
+
+### Fixed
+
+- Synchronized all 6 workspace `package.json` manifests (`package.json`, `packages/shared`, `packages/mcp-relay`, `packages/admin-server`, `packages/admin-web`, `pc-agent`) and `bun.lock` from `1.1.1` to `1.2.1` so `@mansuf/ai-chat-workstation-{agent,relay,admin}` publish cleanly to npm.
+
 ## [1.2.0] - 2026-12-10
 
 Categorized Workstation Details UI and per-workstation toggleable security built-ins across `shared`, `mcp-relay`, `admin-server`, `admin-web`, and `pc-agent`. Adds append-only schema migrations `045` through `048` (48 migrations total) and bumps `RELAY_PROTOCOL_VERSION` to `11` (additive, warning-only compatibility; omitted flags default to `true` fail-closed).

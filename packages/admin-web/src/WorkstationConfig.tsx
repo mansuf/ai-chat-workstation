@@ -160,6 +160,7 @@ export function WorkstationConfig({
   const [rotateDisconnectWarn, setRotateDisconnectWarn] = useState<string | null>(null);
   const [resetBlockedOpen, setResetBlockedOpen] = useState(false);
   const [reloadOpen, setReloadOpen] = useState(false);
+  const [leaveOpen, setLeaveOpen] = useState(false);
   const [stale, setStale] = useState(false);
   const [syncBanner, setSyncBanner] = useState<ConfigSyncBanner | null>(null);
   const [retryingSync, setRetryingSync] = useState(false);
@@ -228,6 +229,7 @@ export function WorkstationConfig({
   const mcpsScopeError = mcpsScopeEntry
     ? `"${mcpsScopeEntry}" is not inside this workstation's allowed directories. Add it to Allowed directories first.`
     : null;
+  const hasValidationError = Boolean(shellPathError || skillsScopeError || mcpsScopeError);
 
   const disabledSecurityBuiltIns = [
     !form.directoryScopeEnabled ? "Directory scope guard" : null,
@@ -293,7 +295,7 @@ export function WorkstationConfig({
   };
 
   const save = async () => {
-    if (shellPathError || skillsScopeError || mcpsScopeError) return;
+    if (hasValidationError) return;
     setSaving(true);
     setError(null);
     const shellPreference: ShellPreference =
@@ -450,11 +452,57 @@ export function WorkstationConfig({
     }
   };
 
+  const discardChanges = useCallback(() => {
+    seed(workstation, { clearError: true });
+  }, [seed, workstation]);
+
+  const handleBack = () => {
+    if (dirty) {
+      setLeaveOpen(true);
+      return;
+    }
+    onBack();
+  };
+
+  const saveRef = useRef(save);
+  saveRef.current = save;
+
+  const modalOpen =
+    browserTarget !== null ||
+    fullAccessOpen ||
+    rotateOpen ||
+    resetBlockedOpen ||
+    reloadOpen ||
+    leaveOpen ||
+    rotatedToken !== null;
+
+  useEffect(() => {
+    if (!dirty) return;
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [dirty]);
+
+  useEffect(() => {
+    if (!dirty || saving || hasValidationError || modalOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        void saveRef.current();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [dirty, saving, hasValidationError, modalOpen]);
+
   return (
     <section className="space-y-6" aria-labelledby="config-heading">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <Button size="sm" variant="ghost" onClick={onBack} className="-ml-2">
+          <Button size="sm" variant="ghost" onClick={handleBack} className="-ml-2">
             <ArrowLeft size={14} aria-hidden="true" />
             Back to workstations
           </Button>
@@ -472,11 +520,12 @@ export function WorkstationConfig({
           <Badge tone={workstation.online ? "ok" : "neutral"}>
             {workstation.online ? "Online" : "Offline"}
           </Badge>
+          {dirty ? <Badge tone="warn">Unsaved</Badge> : null}
           <Button
             size="sm"
             variant="primary"
             onClick={() => void save()}
-            disabled={!dirty || saving || Boolean(shellPathError || skillsScopeError || mcpsScopeError)}
+            disabled={!dirty || saving || hasValidationError}
           >
             <Save size={14} aria-hidden="true" />
             {saving ? "Saving..." : dirty ? "Save changes" : "Saved"}
@@ -1220,6 +1269,44 @@ export function WorkstationConfig({
         </CategorySection>
       </div>
 
+      {dirty ? (
+        <div
+          data-unsaved-bar="true"
+          role="status"
+          aria-live="polite"
+          className="sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warn-border bg-surface-elevated px-4 py-3 shadow-elevated"
+        >
+          <div className="flex min-w-0 items-start gap-2.5">
+            <AlertTriangle size={16} className="mt-0.5 shrink-0 text-warn" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-text">You have unsaved configuration changes</p>
+              <p className={cx("text-xs", hasValidationError ? "text-danger" : "text-text-secondary")}>
+                {hasValidationError
+                  ? "Fix the validation error above before saving."
+                  : workstation.online
+                    ? "Save your changes to apply them and sync to the connected PC agent."
+                    : "Save your changes to store them. They will sync when the PC agent reconnects."}
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Button size="sm" variant="ghost" onClick={discardChanges} disabled={saving}>
+              <RotateCcw size={13} aria-hidden="true" />
+              Discard
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => void save()}
+              disabled={saving || hasValidationError}
+            >
+              <Save size={14} aria-hidden="true" />
+              {saving ? "Saving..." : "Save changes"}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       <FolderBrowserModal
         open={browserTarget !== null}
         title={browserTitle}
@@ -1282,6 +1369,19 @@ export function WorkstationConfig({
         onConfirm={() => {
           seed(workstation);
           setReloadOpen(false);
+        }}
+      />
+
+      <ConfirmDialog
+        open={leaveOpen}
+        title="Leave with unsaved changes?"
+        body="You have unsaved configuration changes on this workstation. Save them first, or discard them and return to the workstations list."
+        confirmLabel="Discard and leave"
+        tone="danger"
+        onClose={() => setLeaveOpen(false)}
+        onConfirm={() => {
+          setLeaveOpen(false);
+          onBack();
         }}
       />
 

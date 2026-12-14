@@ -279,7 +279,7 @@ describe(".env.example and repository hygiene contracts", () => {
     }
   });
 
-  it("all workspace package.json manifests stay synchronized at 1.1.1 with MIT license", () => {
+  it("all workspace package.json manifests stay synchronized at 1.2.1 with MIT license", () => {
     const manifests = [
       "package.json",
       "packages/shared/package.json",
@@ -290,10 +290,21 @@ describe(".env.example and repository hygiene contracts", () => {
     ];
     for (const manifestPath of manifests) {
       const parsed = JSON.parse(readRepoFile(manifestPath)) as { version?: string; license?: string };
-      expect(parsed.version).toBe("1.1.1");
+      expect(parsed.version).toBe("1.2.1");
       expect(parsed.license).toBe("MIT");
     }
     expect(existsSync(path.join(REPO_ROOT, "LICENSE"))).toBe(true);
+  });
+
+  it("release workflow and npm staging script enforce tag-to-package.json version alignment", () => {
+    const releaseWorkflow = readRepoFile(".github/workflows/release.yml");
+    expect(releaseWorkflow).toContain("Verify workspace package versions match release tag");
+    expect(releaseWorkflow).toContain("RELEASE_VERSION: ${{ steps.meta.outputs.version }}");
+    expect(releaseWorkflow).toContain("EXPECTED_VERSION: ${{ needs.verify.outputs.version }}");
+
+    const stageScript = readRepoFile("scripts/stage-npm-packages.ts");
+    expect(stageScript).toContain("EXPECTED_VERSION");
+    expect(stageScript).toContain("Version mismatch:");
   });
 
   it("published npm packages use @mansuf/ai-chat-workstation-{admin,relay,agent} and keep private workspaces intact", () => {

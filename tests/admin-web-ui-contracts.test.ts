@@ -474,4 +474,18 @@ describe("Dedicated Account management UI contracts (v1.1.0)", () => {
     expect(appSrc).toContain("handleAccountDeleted");
     expect(appSrc).not.toContain("PasswordModal");
   });
+
+  test("WorkstationConfig.tsx renders sticky unsaved-changes reminder bar with Save, Discard, and navigation guards", () => {
+    const wsSrc = readFileSync(path.join(ADMIN_WEB_SRC, "WorkstationConfig.tsx"), "utf8");
+    expect(wsSrc).toContain('data-unsaved-bar="true"');
+    expect(wsSrc).toContain("sticky bottom-4 z-20");
+    expect(wsSrc).toContain("You have unsaved configuration changes");
+    expect(wsSrc).toContain("Discard");
+    expect(wsSrc).toContain("Save changes");
+    expect(wsSrc).toContain('<Badge tone="warn">Unsaved</Badge>');
+    expect(wsSrc).toContain("Leave with unsaved changes?");
+    expect(wsSrc).toContain("beforeunload");
+    expect(wsSrc).not.toContain("\u2014");
+    expect(wsSrc).not.toContain("\u2013");
+  });
 });

@@ -13,6 +13,20 @@ import { join, resolve } from "node:path";
 
 const repoRoot = resolve(import.meta.dir, "..");
 const stageRoot = join(repoRoot, ".npm-stage");
+const rootPkg = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")) as { version?: unknown };
+const rootVersion = typeof rootPkg.version === "string" ? rootPkg.version.trim() : "";
+if (!rootVersion) {
+  console.error("Root package.json is missing a valid version.");
+  process.exit(1);
+}
+const rawExpected = process.env.EXPECTED_VERSION?.trim() ?? "";
+const expectedVersion = rawExpected ? rawExpected.replace(/^v/, "") : rootVersion;
+if (rootVersion !== expectedVersion) {
+  console.error(
+    `Version mismatch: root package.json is "${rootVersion}" but EXPECTED_VERSION is "${expectedVersion}".`,
+  );
+  process.exit(1);
+}
 rmSync(stageRoot, { recursive: true, force: true });
 mkdirSync(stageRoot, { recursive: true });
 
@@ -162,6 +176,12 @@ for (const spec of PACKAGES) {
   writeFileSync(join(outDir, "README.md"), spec.readme, "utf8");
 
   const pkgJson = JSON.parse(readFileSync(join(pkgRoot, "package.json"), "utf8")) as Record<string, unknown>;
+  if (pkgJson.version !== expectedVersion) {
+    console.error(
+      `Version mismatch: ${spec.dir}/package.json is "${String(pkgJson.version)}" but expected "${expectedVersion}".`,
+    );
+    process.exit(1);
+  }
   const rawDeps = (pkgJson.dependencies ?? {}) as Record<string, string>;
   const cleanDeps: Record<string, string> = {};
   for (const dep of spec.keepExternalDeps) {
