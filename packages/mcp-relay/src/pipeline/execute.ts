@@ -14,7 +14,13 @@ import type {
   ToolCallRecord,
   Workstation,
 } from "@ai-chat-workstation/shared";
-import { assertAllowedDirectory, isPathInside } from "@ai-chat-workstation/shared";
+import {
+  DEFAULT_SANDBOX_TIMEOUT_MS,
+  MAX_SANDBOX_TIMEOUT_MS,
+  MIN_SANDBOX_TIMEOUT_MS,
+  assertAllowedDirectory,
+  isPathInside,
+} from "@ai-chat-workstation/shared";
 import { hub } from "../agent/hub.ts";
 import { insertHistory, type HistoryInsert } from "../db/history.repo.ts";
 import { getTokenByHash, type TokenRow } from "../db/oauth.repo.ts";
@@ -31,8 +37,8 @@ import { reviewCode, type ReviewInput } from "./ai-review.ts";
 /** Hard UTF-8 byte cap for execute_code.code: code exceeding review/history size must never execute (AUD-V15-H01). */
 export const MAX_EXECUTE_CODE_BYTES = 64 * 1024;
 
-const DEFAULT_TIMEOUT_MS = 60_000;
-const MAX_TIMEOUT_MS = 300_000;
+const DEFAULT_TIMEOUT_MS = DEFAULT_SANDBOX_TIMEOUT_MS;
+const MAX_TIMEOUT_MS = MAX_SANDBOX_TIMEOUT_MS;
 const MEMORY_LIMIT_BYTES = 64 * 1024 * 1024;
 const RPC_GRACE_MS = 5_000;
 
@@ -51,6 +57,7 @@ export interface ExecuteDeps {
   getWorkstationForOwner: (id: string, ownerUserId: string) => Promise<Workstation | null>;
   getDefaultWorkstationForOwner: (ownerUserId: string) => Promise<Workstation | null>;
   isOnline: (workstationId: string) => boolean;
+  getAgentSandboxTimeoutMs?: (workstationId: string) => number | undefined;
   reviewCode: (input: ReviewInput) => Promise<AiReviewResult>;
   requestApproval: (input: ApprovalRequestInput) => Promise<ApprovalOutcome>;
   rpc: (workstationId: string, method: "code.execute", params: CodeExecuteParams, timeoutMs: number) => Promise<unknown>;
@@ -63,6 +70,7 @@ const DEFAULT_EXECUTE_DEPS: ExecuteDeps = {
   getWorkstationForOwner: (id, ownerUserId) => getWorkstationByIdForOwner(id, ownerUserId),
   getDefaultWorkstationForOwner: (ownerUserId) => getDefaultWorkstationForOwner(ownerUserId),
   isOnline: (workstationId) => hub.isOnline(workstationId),
+  getAgentSandboxTimeoutMs: (workstationId) => hub.getSandboxTimeoutMs(workstationId),
   reviewCode: (input) => reviewCode(input),
   requestApproval: (input) => requestApproval(input),
   rpc: (workstationId, method, params, timeoutMs) => hub.rpc(workstationId, method, params, timeoutMs),
@@ -91,9 +99,13 @@ interface Attempt {
   blockedReason?: string;
 }
 
-export function clampTimeoutMs(value: number | undefined): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return DEFAULT_TIMEOUT_MS;
-  return Math.min(Math.max(Math.floor(value), 1_000), MAX_TIMEOUT_MS);
+export function clampTimeoutMs(value: number | undefined, fallback: number = DEFAULT_TIMEOUT_MS): number {
+  const safeFallback =
+    typeof fallback === "number" && Number.isFinite(fallback) && fallback > 0
+      ? Math.min(Math.max(Math.floor(fallback), MIN_SANDBOX_TIMEOUT_MS), MAX_TIMEOUT_MS)
+      : DEFAULT_TIMEOUT_MS;
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return safeFallback;
+  return Math.min(Math.max(Math.floor(value), MIN_SANDBOX_TIMEOUT_MS), MAX_TIMEOUT_MS);
 }
 
 export function truncateText(text: unknown, maxBytes: number): string {
@@ -477,7 +489,7 @@ async function runPermissionGate(
     });
   }
 
-  const timeoutMs = clampTimeoutMs(args.timeoutMs);
+  const timeoutMs = clampTimeoutMs(args.timeoutMs, deps.getAgentSandboxTimeoutMs?.(fresh.id));
   const rpcStartedAt = Date.now();
   let raw: unknown;
   try {

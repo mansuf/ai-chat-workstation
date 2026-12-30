@@ -10,8 +10,14 @@ import type {
   ToolCallRecord,
 } from "./types.ts";
 
-/** Bumped whenever a frame's shape changes: 2 added the sandbox return value, 3 the background-process owner, 4 the owner filter on proc.list, 5 the blockedCommandsEnabled toggle on AgentConfig, 6 the skills.* RPC methods and `localSkillsDirs` on AgentConfig, 7 the optional resolvedShell on hello (additive: ws.ts only warns on a mismatch, so a deployed v1.3.0 agent keeps connecting), 8 the additive admin RPCs proc.status / proc.stop / proc.kill / config.apply (same rule as 7: ws.ts warns on a mismatch and never refuses the socket, so a v1.4.0 agent still connects and simply fails those four methods), 9 the additive mcp.* RPC methods (local MCP CRUD plus PC-Agent-only mcp.tools.list / mcp.tools.call) and `localMcpsDirs` on AgentConfig / ConfigApplyResult (same warning-only compatibility rule), 10 the optional `expectedContentHash` TOCTOU pin on `McpToolsListParams` / `McpToolsCallParams` (same warning-only compatibility rule), 11 the additive per-workstation security built-in toggles (`directoryScopeEnabled`, `symlinkGuardEnabled`, `secretFileFilterEnabled`, `childEnvSanitizationEnabled`) on `AgentConfig` (warning-only compatibility rule; omitted flags default to `true` fail-closed). */
-export const RELAY_PROTOCOL_VERSION = 11;
+/** Bumped whenever a frame's shape changes: 2 added the sandbox return value, 3 the background-process owner, 4 the owner filter on proc.list, 5 the blockedCommandsEnabled toggle on AgentConfig, 6 the skills.* RPC methods and `localSkillsDirs` on AgentConfig, 7 the optional resolvedShell on hello (additive: ws.ts only warns on a mismatch, so a deployed v1.3.0 agent keeps connecting), 8 the additive admin RPCs proc.status / proc.stop / proc.kill / config.apply (same rule as 7: ws.ts warns on a mismatch and never refuses the socket, so a v1.4.0 agent still connects and simply fails those four methods), 9 the additive mcp.* RPC methods (local MCP CRUD plus PC-Agent-only mcp.tools.list / mcp.tools.call) and `localMcpsDirs` on AgentConfig / ConfigApplyResult (same warning-only compatibility rule), 10 the optional `expectedContentHash` TOCTOU pin on `McpToolsListParams` / `McpToolsCallParams` (same warning-only compatibility rule), 11 the additive per-workstation security built-in toggles (`directoryScopeEnabled`, `symlinkGuardEnabled`, `secretFileFilterEnabled`, `childEnvSanitizationEnabled`) on `AgentConfig` (warning-only compatibility rule; omitted flags default to `true` fail-closed), 12 the optional `sandboxTimeoutMs` on hello (warning-only compatibility rule; omitted value falls back to DEFAULT_SANDBOX_TIMEOUT_MS). */
+export const RELAY_PROTOCOL_VERSION = 12;
+
+/** Single source of truth for sandbox execution timeout bounds across relay and pc-agent. */
+export const MIN_SANDBOX_TIMEOUT_MS = 1_000;
+export const DEFAULT_SANDBOX_TIMEOUT_MS = 60_000;
+/** 30 minutes: fits comfortably under the 3600s /ws/agent timeout and 2460s /mcp proxy timeout. */
+export const MAX_SANDBOX_TIMEOUT_MS = 1_800_000;
 
 export type AgentToRelay =
   | {
@@ -24,6 +30,8 @@ export type AgentToRelay =
       agentVersion: string;
       /** Optional on purpose: a v1.3.0 agent omits it and the relay reports no shell instead of refusing the hello. */
       resolvedShell?: ResolvedShell;
+      /** Optional on purpose: the agent's configured SANDBOX_TIMEOUT_MS default (clamped 1_000..1_800_000); older agents omit it. */
+      sandboxTimeoutMs?: number;
     }
   | { type: "heartbeat"; ts: number }
   | { type: "rpc.result"; id: string; ok: boolean; result?: unknown; error?: { code: string; message: string } }

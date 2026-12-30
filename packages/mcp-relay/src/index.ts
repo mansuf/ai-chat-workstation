@@ -93,7 +93,7 @@ async function route(req: Request, server: Server<AgentSocketData>): Promise<Res
     const bounded = await enforceMcpBodyLimit(req, MAX_REQUEST_BODY_BYTES);
     if (bounded instanceof Response) return bounded;
     // Authenticated MCP calls can wait for AI review (60 s), human approval (up to 600 s), or
-    // sandbox execution (up to 300 s), and GET /mcp is an SSE stream. Bun's default 10 s HTTP
+    // sandbox execution (up to 1800 s), and GET /mcp is an SSE stream. Bun's default 10 s HTTP
     // idleTimeout would otherwise tear down the socket mid-call and surface as an nginx 502.
     server.timeout(req, 0);
     return handleMcpRequest(bounded, ctx);

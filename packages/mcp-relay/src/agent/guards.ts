@@ -4,7 +4,12 @@
  * frame's resolvedShell parser (AUD-NEW-M06). All are pure — no clock of their own, no DB, no
  * socket — so the policy is unit-tested without MySQL or a server.
  */
-import type { ResolvedShell, ShellKind } from "@ai-chat-workstation/shared";
+import {
+  MAX_SANDBOX_TIMEOUT_MS,
+  MIN_SANDBOX_TIMEOUT_MS,
+  type ResolvedShell,
+  type ShellKind,
+} from "@ai-chat-workstation/shared";
 
 /** Maximum accepted length for the X-Workstation-Id upgrade header (UUID = 36 chars, AUD-V15-L06). */
 export const MAX_WORKSTATION_ID_LEN = 36;
@@ -192,4 +197,14 @@ export function parseResolvedShell(value: unknown): ResolvedShell | undefined {
   if (executable === "" || executable.length > RESOLVED_SHELL_EXECUTABLE_MAX) return undefined;
   if (CONTROL_CHARS.test(executable)) return undefined;
   return { kind: record.kind as ShellKind, executable, fallback: record.fallback };
+}
+
+/**
+ * The agent's configured SANDBOX_TIMEOUT_MS advertised in `hello`. Anything non-numeric,
+ * non-finite, or non-positive returns undefined so older/broken frames fall back to the relay's
+ * default (60 s). Valid values are clamped strictly to `[MIN_SANDBOX_TIMEOUT_MS, MAX_SANDBOX_TIMEOUT_MS]`.
+ */
+export function parseSandboxTimeoutMs(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return undefined;
+  return Math.min(Math.max(Math.floor(value), MIN_SANDBOX_TIMEOUT_MS), MAX_SANDBOX_TIMEOUT_MS);
 }

@@ -37,8 +37,10 @@ import type {
   WorkspaceInfo,
 } from "@ai-chat-workstation/shared";
 import {
+  DEFAULT_SANDBOX_TIMEOUT_MS,
   MAX_MCP_DIRECTORY_CHARS,
   MAX_MCP_FILES,
+  MAX_SANDBOX_TIMEOUT_MS,
   MAX_SKILL_DIRECTORY_CHARS,
   MAX_SKILL_FILES,
   MCP_MANIFEST_FILE,
@@ -976,7 +978,14 @@ export function registerTools(
           .max(36)
           .optional()
           .describe("Target workstation id. Uses the default workstation when omitted."),
-        timeoutMs: z.number().int().positive().optional().describe("Wall-clock budget in ms (max 300000)."),
+        timeoutMs: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe(
+            `Wall-clock budget in ms (defaults to the workstation agent's SANDBOX_TIMEOUT_MS, or ${DEFAULT_SANDBOX_TIMEOUT_MS}; max ${MAX_SANDBOX_TIMEOUT_MS}).`,
+          ),
       },
     },
     async (args, extra) => {

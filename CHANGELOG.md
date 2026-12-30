@@ -2,6 +2,22 @@
 
 Changes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.2] - 2026-12-30
+
+Fixes `execute_code` ignoring `pc-agent`'s `SANDBOX_TIMEOUT_MS` when MCP callers omit `timeoutMs`, fixes foreground `tools.bash()` defaulting to 60 s inside longer sandbox runs, and extends the maximum sandbox and foreground bash execution timeout from 5 minutes (`300_000` ms) to 30 minutes (`1_800_000` ms). Zero new schema migrations are required (reuses `001` through `048`) and `RELAY_PROTOCOL_VERSION` bumps to `12` (additive optional `sandboxTimeoutMs` on `hello`, warning-only compatibility for older agents).
+
+### Fixed
+
+- Fixed `execute_code` ignoring `pc-agent`'s `SANDBOX_TIMEOUT_MS` and timing out after 60 seconds when an MCP caller omitted `timeoutMs`. Previously `packages/mcp-relay/src/pipeline/execute.ts` unconditionally defaulted `params.timeoutMs` to `60_000` (and armed `hub.rpc` for `65_000` ms), preventing `pc-agent` from ever falling back to `this.env.sandboxTimeoutMs`.
+- Fixed foreground `tools.bash()` calls inside `pc-agent` defaulting to `60_000` ms even when the sandbox run was given a longer timeout; `buildSandboxTools` now inherits the run's effective timeout as the default foreground bash timeout while still honoring explicit per-call `timeoutMs` and the sandbox abort signal.
+
+### Changed
+
+- Extended the maximum sandbox and foreground `tools.bash()` execution timeout from `300_000` ms (5 minutes) to `1_800_000` ms (30 minutes) via shared constants `MIN_SANDBOX_TIMEOUT_MS`, `DEFAULT_SANDBOX_TIMEOUT_MS`, and `MAX_SANDBOX_TIMEOUT_MS` in `packages/shared/src/protocol.ts`.
+- Bumped `RELAY_PROTOCOL_VERSION` from `11` to `12` with additive optional `sandboxTimeoutMs` on the agent `hello` frame (validated and clamped in `parseSandboxTimeoutMs`; older agents continue connecting and fall back to `60_000` ms).
+- Raised Nginx `proxy_read_timeout` and `proxy_send_timeout` on `/mcp` from `960s` to `2460s` in `deploy/nginx/ai-chat-workstation-relay.conf` and `deploy/README.md` to cover the 600 s max approval window plus 1800 s max sandbox execution timeout with margin.
+- Bumped all 6 workspace `package.json` manifests and `bun.lock` workspace versions to `1.2.2`.
+
 ## [1.2.1] - 2026-12-14
 
 Added a sticky unsaved-changes reminder bar with inline Save and Discard actions to Workstation Details, synchronized all workspace `package.json` manifests to `1.2.1` (fixing the `v1.2.0` npm publish conflict where manifests remained at `1.1.1`), and added tag-to-manifest version verification to the release workflow and npm staging script. Zero new schema migrations are required (reuses `001` through `048`) and `RELAY_PROTOCOL_VERSION` stays `11`.

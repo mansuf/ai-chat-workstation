@@ -53,7 +53,7 @@ Use [`deploy/caddy/Caddyfile`](caddy/Caddyfile) for the public MCP relay and rep
 
 ### Nginx
 
-For the public MCP relay (`relay.example.com` proxying to `127.0.0.1:8120`), start from [`deploy/nginx/ai-chat-workstation-relay.conf`](nginx/ai-chat-workstation-relay.conf). Keep `location ^~ /internal { return 404; }`, WebSocket `Upgrade` and `Connection` headers on `/ws/agent`, and `proxy_buffering off;` with `proxy_read_timeout 960s;` on `/mcp`.
+For the public MCP relay (`relay.example.com` proxying to `127.0.0.1:8120`), start from [`deploy/nginx/ai-chat-workstation-relay.conf`](nginx/ai-chat-workstation-relay.conf). Keep `location ^~ /internal { return 404; }`, WebSocket `Upgrade` and `Connection` headers on `/ws/agent`, and `proxy_buffering off;` with `proxy_read_timeout 2460s;` on `/mcp`.
 
 If you also want to serve the Landing Page and Control Console over HTTPS (`app.example.com` proxying to `127.0.0.1:8121`), put it on a separate domain using [`deploy/nginx/ai-chat-workstation-admin.conf`](nginx/ai-chat-workstation-admin.conf). That config returns `404` for `/internal`, disables buffering on SSE `/api/events`, rate-limits `/api/auth/`, and raises `client_max_body_size 16m;` on `/api/` for multi-file global library uploads. Set these variables on `admin-server`:
 

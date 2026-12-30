@@ -38,6 +38,8 @@ export interface AgentMeta {
   agentVersion: string | null;
   /** The shell the agent resolved, when its hello carried one (AUD-NEW-M06); absent means unknown. */
   resolvedShell?: ResolvedShell;
+  /** The agent's configured SANDBOX_TIMEOUT_MS default from `hello`; absent means relay default (60 s). */
+  sandboxTimeoutMs?: number;
 }
 
 export interface AgentConnection extends AgentMeta {
@@ -224,9 +226,10 @@ export class AgentHub {
       connection.agentVersion = agentVersion;
       carried = true;
     }
-    // Stored, but deliberately not counted as "carried": there is no column for the resolved shell,
-    // so it must not be the thing that earns this connection its one metadata write (AUD-NEW-M06).
+    // Stored, but deliberately not counted as "carried": there is no column for the resolved shell
+    // or sandboxTimeoutMs, so they must not be the thing that earns this connection its one metadata write (AUD-NEW-M06).
     if (meta.resolvedShell !== undefined) connection.resolvedShell = meta.resolvedShell;
+    if (meta.sandboxTimeoutMs !== undefined) connection.sandboxTimeoutMs = meta.sandboxTimeoutMs;
     if (!carried || this.metaPersisted.has(connection.connId)) return;
     this.metaPersisted.add(connection.connId);
     this.track(
@@ -251,6 +254,10 @@ export class AgentHub {
 
   get(workstationId: string): AgentConnection | null {
     return this.connections.get(normId(workstationId)) ?? null;
+  }
+
+  getSandboxTimeoutMs(workstationId: string): number | undefined {
+    return this.connections.get(normId(workstationId))?.sandboxTimeoutMs;
   }
 
   isOnline(workstationId: string): boolean {

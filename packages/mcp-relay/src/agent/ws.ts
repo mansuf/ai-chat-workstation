@@ -8,6 +8,7 @@ import {
   MAX_WORKSTATION_ID_LEN,
   createAgentAuthLimiter,
   parseResolvedShell,
+  parseSandboxTimeoutMs,
   sanitiseHelloField,
   sanitiseLogField,
 } from "./guards.ts";
@@ -231,6 +232,7 @@ export function handleAgentMessage(ws: ServerWebSocket<AgentSocketData>, raw: st
         agentVersion: sanitiseHelloField(message.agentVersion, HELLO_META_MAX.agentVersion),
         // Untrusted frame: a v1.3.0 agent omits it, and junk is dropped rather than guessed (AUD-NEW-M06).
         resolvedShell: parseResolvedShell(message.resolvedShell),
+        sandboxTimeoutMs: parseSandboxTimeoutMs(message.sandboxTimeoutMs),
       });
       // AUD-V15-M09: answer hello once, directly to this socket, eliminating the duplicate hello.ack.
       if (!ws.data.helloAcked) {

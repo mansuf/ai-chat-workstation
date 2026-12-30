@@ -21,6 +21,7 @@ import { getStorageLimitsHostCaps, INTERNAL_API_SECRET } from "../packages/mcp-r
 import { handleInternalRequest } from "../packages/mcp-relay/src/internal/routes.ts";
 import {
   buildCodeExecuteParams,
+  clampTimeoutMs,
   executeCode,
   fullAccessProblem,
   historyWorkstationId,
@@ -187,6 +188,56 @@ describe("execute_code envelope (AUD-C03, C07)", () => {
     expect(params.timeoutMs).toBe(60_000);
     expect(params.config.permissionMode).toBe("request_review");
     expect(params.config.blockedCommandsEnabled).toBe(false);
+  });
+
+  it("resolves execute_code timeout from agent fallback when caller omits timeoutMs and clamps to 30m", () => {
+    expect(clampTimeoutMs(undefined)).toBe(60_000);
+    expect(clampTimeoutMs(undefined, 300_000)).toBe(300_000);
+    expect(clampTimeoutMs(undefined, 1_800_000)).toBe(1_800_000);
+    expect(clampTimeoutMs(undefined, 99_999_999)).toBe(1_800_000);
+    expect(clampTimeoutMs(900_000, 300_000)).toBe(900_000);
+    expect(clampTimeoutMs(99_999_999, 300_000)).toBe(1_800_000);
+    expect(clampTimeoutMs(100, 300_000)).toBe(1_000);
+    expect(clampTimeoutMs(0, 300_000)).toBe(300_000);
+  });
+
+  it("executeCode uses the connected agent sandboxTimeoutMs for both RPC payload and RPC wait budget", async () => {
+    const ws = workstation({
+      id: "ws-timeout-1",
+      name: "Timeout PC",
+      permissionMode: "full_access",
+      fullAccessAcknowledgedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const seen: { paramsTimeoutMs?: number; rpcTimeoutMs?: number } = {};
+    const res = await executeCode(
+      { code: "return 42;", description: "uses agent timeout" },
+      { ownerUserId: OWNER_USER_ID, oauthClientId: "c1", mcpSessionId: "s1" },
+      {
+        getEffectiveSettingsForUser: async (uid) => effectiveDefaultSettings(uid),
+        getWorkstationForOwner: async () => ws,
+        getDefaultWorkstationForOwner: async () => ws,
+        isOnline: () => true,
+        getAgentSandboxTimeoutMs: () => 900_000,
+        rpc: async (_wsId, _method, params, rpcTimeoutMs) => {
+          seen.paramsTimeoutMs = params.timeoutMs;
+          seen.rpcTimeoutMs = rpcTimeoutMs;
+          return {
+            executionId: params.executionId,
+            exitStatus: "ok",
+            stdoutText: "",
+            returnValueJson: "42",
+            stderrText: "",
+            durationMs: 10,
+            toolCalls: [],
+          };
+        },
+        insertHistory: async () => {},
+        getTokenByHash: async () => activeTokenRow(),
+      },
+    );
+    expect(res.exitStatus).toBe("ok");
+    expect(seen.paramsTimeoutMs).toBe(900_000);
+    expect(seen.rpcTimeoutMs).toBe(905_000);
   });
 
   it("passes the sandbox return value through as parseable JSON", () => {

@@ -204,7 +204,7 @@ To run workstations in `auto` mode, configure a Jev-compatible decision model en
 | `WORKSTATION_ID` | empty | yes | Workstation UUID from the Control Console |
 | `AGENT_TOKEN` | empty | yes | One-time secret token for this workstation |
 | `SANDBOX_MEMORY_MB` | `64` | no | QuickJS memory cap (`8` to `1024`) |
-| `SANDBOX_TIMEOUT_MS` | `60000` | no | QuickJS execution deadline in ms (max `300000`) |
+| `SANDBOX_TIMEOUT_MS` | `60000` | no | Default QuickJS sandbox and foreground `tools.bash()` deadline in ms (`1000`..`1800000`, 30 min max); advertised to the relay on `hello` so `execute_code` honors it when callers omit `timeoutMs` |
 
 ## Local development
 

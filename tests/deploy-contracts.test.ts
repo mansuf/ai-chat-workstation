@@ -53,9 +53,10 @@ describe("deploy/nginx/ai-chat-workstation-relay.conf contracts", () => {
     expect(oauthBlock).toContain("add_header Strict-Transport-Security");
   });
 
-  it("sets proxy_read_timeout 960s and disables buffering on /mcp", () => {
+  it("sets proxy_read_timeout 2460s and disables buffering on /mcp", () => {
     const mcpBlock = extractNginxLocationBlock(vhost, /location\s+=\s+\/mcp\s*\{/);
-    expect(mcpBlock).toContain("proxy_read_timeout 960s;");
+    expect(mcpBlock).toContain("proxy_read_timeout 2460s;");
+    expect(mcpBlock).toContain("proxy_send_timeout 2460s;");
     expect(mcpBlock).toContain("proxy_buffering off;");
     expect(mcpBlock).toContain("add_header X-Accel-Buffering no always;");
   });
@@ -279,7 +280,7 @@ describe(".env.example and repository hygiene contracts", () => {
     }
   });
 
-  it("all workspace package.json manifests stay synchronized at 1.2.1 with MIT license", () => {
+  it("all workspace package.json manifests stay synchronized at 1.2.2 with MIT license", () => {
     const manifests = [
       "package.json",
       "packages/shared/package.json",
@@ -290,7 +291,7 @@ describe(".env.example and repository hygiene contracts", () => {
     ];
     for (const manifestPath of manifests) {
       const parsed = JSON.parse(readRepoFile(manifestPath)) as { version?: string; license?: string };
-      expect(parsed.version).toBe("1.2.1");
+      expect(parsed.version).toBe("1.2.2");
       expect(parsed.license).toBe("MIT");
     }
     expect(existsSync(path.join(REPO_ROOT, "LICENSE"))).toBe(true);

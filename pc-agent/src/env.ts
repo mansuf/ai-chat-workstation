@@ -1,4 +1,5 @@
 /** PC agent runtime configuration, validated before anything touches the relay. */
+import { DEFAULT_SANDBOX_TIMEOUT_MS, MAX_SANDBOX_TIMEOUT_MS } from "@ai-chat-workstation/shared";
 
 export interface AgentEnv {
   relayUrl: string;
@@ -8,7 +9,7 @@ export interface AgentEnv {
   sandboxTimeoutMs: number;
 }
 
-export const SANDBOX_TIMEOUT_CAP_MS = 300_000;
+export const SANDBOX_TIMEOUT_CAP_MS = MAX_SANDBOX_TIMEOUT_MS;
 const REQUIRED_VARS = ["RELAY_URL", "WORKSTATION_ID", "AGENT_TOKEN"] as const;
 
 export class EnvError extends Error {}
@@ -65,7 +66,7 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     workstationId: source.WORKSTATION_ID!.trim(),
     agentToken: source.AGENT_TOKEN!.trim(),
     sandboxMemoryMb,
-    sandboxTimeoutMs: Math.min(positiveInt(source.SANDBOX_TIMEOUT_MS, 60_000), SANDBOX_TIMEOUT_CAP_MS),
+    sandboxTimeoutMs: Math.min(positiveInt(source.SANDBOX_TIMEOUT_MS, DEFAULT_SANDBOX_TIMEOUT_MS), SANDBOX_TIMEOUT_CAP_MS),
   };
 }
 

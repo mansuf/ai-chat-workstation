@@ -16,7 +16,12 @@ import {
 } from "../packages/shared/src/db/client.ts";
 import { MAX_MYSQL_LOCK_NAME_LENGTH, migrationLockName } from "../packages/shared/src/db/migrate.ts";
 import { migrations } from "../packages/shared/src/db/migrations.ts";
-import { RELAY_PROTOCOL_VERSION } from "../packages/shared/src/protocol.ts";
+import {
+  DEFAULT_SANDBOX_TIMEOUT_MS,
+  MAX_SANDBOX_TIMEOUT_MS,
+  MIN_SANDBOX_TIMEOUT_MS,
+  RELAY_PROTOCOL_VERSION,
+} from "../packages/shared/src/protocol.ts";
 import {
   AI_REVIEW_POLICY_LIMITS,
   DEFAULT_AI_REVIEW_POLICY,
@@ -438,12 +443,15 @@ describe("shared contract pins (AUD-C07, AUD-H04)", () => {
     expect(description).toContain("Background jobs belong to your connector, not to one run");
   });
 
-  it("bumped the relay protocol for additive per-workstation security built-ins", () => {
+  it("bumped the relay protocol for additive sandboxTimeoutMs on hello", () => {
     // 7 added resolvedShell on hello; 8 added proc.status / proc.stop / proc.kill / config.apply;
     // 9 added mcp.* RPC methods and localMcpsDirs; 10 added expectedContentHash / contentHash
-    // integrity binding on MCP execution RPCs (AUD-V20-M01); 11 adds per-workstation security
-    // built-in toggles on AgentConfig.
-    expect(RELAY_PROTOCOL_VERSION).toBe(11);
+    // integrity binding on MCP execution RPCs (AUD-V20-M01); 11 added per-workstation security
+    // built-in toggles on AgentConfig; 12 adds optional sandboxTimeoutMs on hello.
+    expect(RELAY_PROTOCOL_VERSION).toBe(12);
+    expect(MIN_SANDBOX_TIMEOUT_MS).toBe(1_000);
+    expect(DEFAULT_SANDBOX_TIMEOUT_MS).toBe(60_000);
+    expect(MAX_SANDBOX_TIMEOUT_MS).toBe(1_800_000);
   });
 
   it("pins the global skill store quotas and the SKILL.md leaf rule", () => {

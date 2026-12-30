@@ -450,6 +450,7 @@ export class RelayClient {
       osPlatform: platform(),
       arch: arch(),
       agentVersion: AGENT_VERSION,
+      sandboxTimeoutMs: this.env.sandboxTimeoutMs,
       ...helloResolvedShell(this.config?.shellPreference ?? null),
     });
   }
@@ -721,11 +722,12 @@ export class RelayClient {
     if (!config.activeFolder) throw new Error("workstation has no active folder configured");
 
     const startedAt = performance.now();
-    // Ownership is the OAuth client, not this run: jobs survive between turns (design 1.4.1).
-    const toolSet = buildSandboxTools(config, ownerIdOf(params));
     const memoryCap = this.env.sandboxMemoryMb * 1024 * 1024;
     const requestedMemory = Number.isFinite(params.memoryLimitBytes) && params.memoryLimitBytes > 0 ? params.memoryLimitBytes : memoryCap;
     const requestedTimeout = Number.isFinite(params.timeoutMs) && params.timeoutMs > 0 ? params.timeoutMs : this.env.sandboxTimeoutMs;
+    const effectiveTimeoutMs = Math.min(Math.floor(requestedTimeout), SANDBOX_TIMEOUT_CAP_MS);
+    // Ownership is the OAuth client, not this run: jobs survive between turns (design 1.4.1).
+    const toolSet = buildSandboxTools(config, ownerIdOf(params), { defaultBashTimeoutMs: effectiveTimeoutMs });
 
     // Nothing is killed when the run ends: normal completion, an error status and a thrown
     // exception all leave the owner's background jobs alive (AUD-C07). Only the run's own deadline
@@ -733,7 +735,7 @@ export class RelayClient {
     const sandbox = await runSandbox({
       code: params.code,
       handlers: toolSet.handlers,
-      timeoutMs: Math.min(requestedTimeout, SANDBOX_TIMEOUT_CAP_MS),
+      timeoutMs: effectiveTimeoutMs,
       memoryLimitBytes: Math.min(requestedMemory, memoryCap),
       signal,
     });

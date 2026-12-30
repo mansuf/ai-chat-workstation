@@ -1,13 +1,13 @@
 /** Foreground command execution. Blocked-command policy runs before anything is spawned. */
 import { statSync } from "node:fs";
-import { resolveScopedPath } from "@ai-chat-workstation/shared";
+import { DEFAULT_SANDBOX_TIMEOUT_MS, MAX_SANDBOX_TIMEOUT_MS, resolveScopedPath } from "@ai-chat-workstation/shared";
 import { assertCommandAllowed, shellCommand, type ResolvedShell } from "../security/shell.ts";
 import { childEnv } from "./env.ts";
 import { killTree } from "./proc.ts";
 import type { Scope } from "./scope.ts";
 
-export const DEFAULT_TIMEOUT_MS = 60_000;
-export const MAX_TIMEOUT_MS = 300_000;
+export const DEFAULT_TIMEOUT_MS = DEFAULT_SANDBOX_TIMEOUT_MS;
+export const MAX_TIMEOUT_MS = MAX_SANDBOX_TIMEOUT_MS;
 export const MAX_STREAM_BYTES = 256 * 1024;
 /**
  * How long a finished command may keep its pipes open. A grandchild that inherited stdout/stderr

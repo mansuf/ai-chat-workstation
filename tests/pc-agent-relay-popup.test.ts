@@ -359,7 +359,10 @@ describe("env parsing (AUD-H07)", () => {
     expect(() => loadEnv({ ...valid, SANDBOX_MEMORY_MB: "4" })).toThrow(/between 8 and 1024/);
     expect(() => loadEnv({ ...valid, SANDBOX_MEMORY_MB: "2048" })).toThrow(/between 8 and 1024/);
     expect(loadEnv({ ...valid, SANDBOX_MEMORY_MB: "128" }).sandboxMemoryMb).toBe(128);
+    expect(loadEnv({ ...valid, SANDBOX_TIMEOUT_MS: "300000" }).sandboxTimeoutMs).toBe(300_000);
+    expect(loadEnv({ ...valid, SANDBOX_TIMEOUT_MS: "1800000" }).sandboxTimeoutMs).toBe(1_800_000);
     expect(loadEnv({ ...valid, SANDBOX_TIMEOUT_MS: "999999999" }).sandboxTimeoutMs).toBe(SANDBOX_TIMEOUT_CAP_MS);
+    expect(SANDBOX_TIMEOUT_CAP_MS).toBe(1_800_000);
     expect(loadEnv({ ...valid, SANDBOX_TIMEOUT_MS: "not-a-number" }).sandboxTimeoutMs).toBe(60_000);
   });
 });
@@ -483,6 +486,7 @@ describe("RelayClient lifecycle hardening (AUD-V15-L04, AUD-V15-M14)", () => {
     let peer: Bun.ServerWebSocket<undefined> | null = null;
     const rpcResults = new Map<string, { ok: boolean; result?: unknown; error?: unknown }>();
     let sawHello = false;
+    let helloSandboxTimeoutMs: number | undefined;
 
     const server = Bun.serve<undefined>({
       hostname: "127.0.0.1",
@@ -502,8 +506,12 @@ describe("RelayClient lifecycle hardening (AUD-V15-L04, AUD-V15-M14)", () => {
             ok?: boolean;
             result?: unknown;
             error?: unknown;
+            sandboxTimeoutMs?: number;
           };
-          if (frame.type === "hello") sawHello = true;
+          if (frame.type === "hello") {
+            sawHello = true;
+            helloSandboxTimeoutMs = frame.sandboxTimeoutMs;
+          }
           if (frame.type === "rpc.result" && typeof frame.id === "string") {
             rpcResults.set(frame.id, { ok: Boolean(frame.ok), result: frame.result, error: frame.error });
           }
@@ -522,6 +530,7 @@ describe("RelayClient lifecycle hardening (AUD-V15-L04, AUD-V15-M14)", () => {
     try {
       client.connect();
       expect(await waitUntil(() => sawHello && peer !== null)).toBe(true);
+      expect(helloSandboxTimeoutMs).toBe(10_000);
 
       // 1. hello.ack carries duplicates and non-strings; RelayClient must normalize before storing.
       const dirtyHelloConfig = {

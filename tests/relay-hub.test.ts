@@ -44,6 +44,7 @@ import {
   RESOLVED_SHELL_EXECUTABLE_MAX,
   createAgentAuthLimiter,
   parseResolvedShell,
+  parseSandboxTimeoutMs,
   sanitiseHelloField,
   sanitiseLogField,
 } from "../packages/mcp-relay/src/agent/guards.ts";
@@ -404,6 +405,23 @@ describe("resolved shell from the hello frame (AUD-NEW-M06)", () => {
     }
     // Control characters would reach the logs and the console, so the log-field rule applies here too.
     expect(parseResolvedShell({ kind: "bash", executable: "/bin/ba\u0001sh", fallback: false })).toBeUndefined();
+  });
+});
+
+describe("parseSandboxTimeoutMs (hello sandboxTimeoutMs)", () => {
+  it("accepts valid finite positive numbers and clamps to [1_000, 1_800_000]", () => {
+    expect(parseSandboxTimeoutMs(300_000)).toBe(300_000);
+    expect(parseSandboxTimeoutMs(900_000)).toBe(900_000);
+    expect(parseSandboxTimeoutMs(1_800_000)).toBe(1_800_000);
+    expect(parseSandboxTimeoutMs(500)).toBe(1_000);
+    expect(parseSandboxTimeoutMs(99_999_999)).toBe(1_800_000);
+    expect(parseSandboxTimeoutMs(300_000.9)).toBe(300_000);
+  });
+
+  it("returns undefined for missing or invalid values so older agents keep the relay default", () => {
+    for (const value of [undefined, null, 0, -1, Number.NaN, Number.POSITIVE_INFINITY, "300000", {}, []]) {
+      expect(parseSandboxTimeoutMs(value)).toBeUndefined();
+    }
   });
 });
 

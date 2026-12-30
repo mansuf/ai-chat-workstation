@@ -132,7 +132,22 @@ function preview(value: unknown): string {
  * let the model address another connector's jobs. Ownership is decided above this layer, never by
  * the code under review.
  */
-export function buildSandboxTools(config: AgentConfig, ownerId: string = randomUUID()): SandboxToolSet {
+export interface SandboxToolOptions {
+  /** Default foreground `tools.bash()` timeout when the caller omits `timeoutMs`. */
+  defaultBashTimeoutMs?: number;
+}
+
+export function buildSandboxTools(
+  config: AgentConfig,
+  ownerId: string = randomUUID(),
+  options: SandboxToolOptions = {},
+): SandboxToolSet {
+  const defaultBashTimeoutMs =
+    typeof options.defaultBashTimeoutMs === "number" &&
+    Number.isFinite(options.defaultBashTimeoutMs) &&
+    options.defaultBashTimeoutMs > 0
+      ? options.defaultBashTimeoutMs
+      : bashTools.DEFAULT_TIMEOUT_MS;
   const scope: Scope = {
     activeFolder: config.activeFolder,
     allowedDirectories: Array.isArray(config.allowedDirectories) ? config.allowedDirectories : [],
@@ -274,7 +289,7 @@ export function buildSandboxTools(config: AgentConfig, ownerId: string = randomU
         blockedPatterns,
         blockedCommandsEnabled,
         childEnvSanitizationEnabled,
-        timeoutMs: optionalNumber(input, "timeoutMs"),
+        timeoutMs: optionalNumber(input, "timeoutMs") ?? defaultBashTimeoutMs,
         signal,
       });
     },

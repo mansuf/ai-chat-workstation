@@ -43,7 +43,7 @@ export function formatCliHelp(): string {
     "  WORKSTATION_ID              Required. Workstation UUID from the control console",
     "  AGENT_TOKEN                 Required. Agent secret token (never passed via CLI flag)",
     "  SANDBOX_MEMORY_MB           Optional. Default: 64",
-    "  SANDBOX_TIMEOUT_MS          Optional. Default: 60000 (max 300000)",
+    "  SANDBOX_TIMEOUT_MS          Optional. Default: 60000 (max 1800000)",
     "",
     "Manual mode only: runs in this foreground terminal and stops on Ctrl+C or terminal close.",
   ].join("\n");
